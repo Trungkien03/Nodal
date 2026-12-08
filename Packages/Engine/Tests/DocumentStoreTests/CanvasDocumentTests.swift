@@ -96,8 +96,8 @@ struct CanvasDocumentTests {
         let id = ObjectID()
         remote.create(id, .sticky)
         remote.set(id, .title, .string("Từ máy khác"))
-        try await doc.receive(remote.operations)
-        try await doc.receive(remote.operations)
+        #expect(try await doc.receive(remote.operations) == 2)
+        #expect(try await doc.receive(remote.operations) == 0) // trùng: không ghi thêm vào log
         #expect(await doc.state.title(of: id) == "Từ máy khác")
 
         // Sửa cục bộ sau đó phải thắng dù đồng hồ máy khác chạy nhanh hơn 1 phút.

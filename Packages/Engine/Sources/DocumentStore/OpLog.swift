@@ -28,7 +28,8 @@ final class OpLog {
     private var dirty = false
 
     /// Mở log, đọc mọi bản ghi từ `position`, cắt phần đuôi hỏng.
-    init(directory: URL, replayFrom position: LogPosition, into apply: ([Operation]) -> Void) throws {
+    /// `apply` nhận op của từng bản ghi cùng vị trí ngay sau bản ghi đó.
+    init(directory: URL, replayFrom position: LogPosition, into apply: ([Operation], LogPosition) -> Void) throws {
         self.directory = directory
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let segments = try Self.segmentNumbers(in: directory)
@@ -46,8 +47,8 @@ final class OpLog {
                       CRC32.checksum(data[body ..< body + length]) == crc,
                       let ops = try? decoder.decode([Operation].self, from: data[body ..< body + length])
                 else { break }
-                apply(ops)
                 offset = body + length
+                apply(ops, LogPosition(segment: segment, offset: UInt64(offset)))
             }
             if offset < data.count, segment == segments.last {
                 // Đuôi hỏng: cắt để lần ghi sau nối vào chỗ hợp lệ.
@@ -60,8 +61,10 @@ final class OpLog {
         self.end = end
     }
 
-    func append(_ ops: [Operation]) throws {
-        guard !ops.isEmpty else { return }
+    /// Ghi một bản ghi; trả về vị trí ngay sau nó.
+    @discardableResult
+    func append(_ ops: [Operation]) throws -> LogPosition {
+        guard !ops.isEmpty else { return end }
         let payload = try JSONEncoder().encode(ops)
         var record = Data(capacity: payload.count + 8)
         record.appendUInt32(UInt32(payload.count))
@@ -78,6 +81,7 @@ final class OpLog {
         try h.write(contentsOf: record)
         end.offset += UInt64(record.count)
         dirty = true
+        return end
     }
 
     /// fsync xuống đĩa (TDD §5: tối đa 1 giây một lần).

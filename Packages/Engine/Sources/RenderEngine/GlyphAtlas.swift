@@ -42,6 +42,9 @@ final class GlyphAtlas {
     private let padding = 2
     private let baseFont: CTFont
     private var cache: [Key: Entry?] = [:]
+    /// Dòng đã xếp, theo nội dung. Nhãn không đổi giữa các lần dựng scene không phải gọi lại Core Text.
+    private var lines: [String: Line] = [:]
+    private static let lineCacheLimit = 50_000
     private var shelfX = 0, shelfY = 0, shelfHeight = 0
     private(set) var isFull = false
 
@@ -56,6 +59,14 @@ final class GlyphAtlas {
     }
 
     func layout(_ text: String) -> Line {
+        if let cached = lines[text] { return cached }
+        let line = shape(text)
+        if lines.count >= Self.lineCacheLimit { lines.removeAll(keepingCapacity: true) }
+        lines[text] = line
+        return line
+    }
+
+    private func shape(_ text: String) -> Line {
         let attributed = NSAttributedString(
             string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): baseFont])
         let line = CTLineCreateWithAttributedString(attributed)

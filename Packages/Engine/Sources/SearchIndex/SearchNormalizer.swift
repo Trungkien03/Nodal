@@ -11,4 +11,3 @@ public enum SearchNormalizer {
     }
 }
 
-// TODO: SQLite FTS5 index, Core Spotlight (CSSearchableIndex), deep link nodal://canvas/<id>/node/<id>.

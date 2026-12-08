@@ -6,3 +6,4 @@ DerivedData/
 xcuserdata/
 *.xcuserstate
 Nodal.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
+Packages/*/.build-opt/

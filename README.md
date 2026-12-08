@@ -13,6 +13,15 @@ make deps    # kiểm tra quy tắc phụ thuộc
 
 Trước khi chạy trên máy thật: sửa `BUNDLE_ID_PREFIX` và `DEVELOPMENT_TEAM` trong `Config/Shared.xcconfig`.
 
+## Tính năng hiện có
+
+- Thư viện nhiều canvas (⌘N, đổi tên, ghim, xoá), tìm kiếm không dấu xuyên mọi canvas.
+- Canvas Metal: nhấp đúp thêm nút, kéo, Tab thêm nhánh (tự sắp xếp), Delete, ⇧⌘L sắp xếp, ⌘Z/⇧⌘Z.
+- Xuất PNG, PDF, SVG, Markdown, OPML.
+- Lưu bằng log op CRDT + snapshot; đồng bộ đã có logic (outbox, push/pull), chờ CloudKit.
+
+Việc đang chờ tài khoản/thiết bị: `Docs/Backlog.md`. Tiến độ: `Docs/Phase2-local-core.md`, `Docs/Spikes/`.
+
 ## Cấu trúc
 
 ```

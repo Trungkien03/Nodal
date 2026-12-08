@@ -33,14 +33,16 @@ let package = Package(
         .target(name: "LiveSession", dependencies: core + [crdt]),
         .target(name: "SearchIndex", dependencies: core),
         .target(name: "Knowledge", dependencies: core),
-        .target(name: "Interop", dependencies: core + [geometry, "LayoutEngine"]),
+        .target(name: "Interop", dependencies: core + [crdt, geometry, "LayoutEngine"]),
         .target(name: "Intelligence", dependencies: core),
 
         .executableTarget(name: "RenderBench", dependencies: ["RenderEngine", geometry], path: "Benchmarks/RenderBench"),
 
         .testTarget(name: "DocumentStoreTests", dependencies: ["DocumentStore", crdt]),
         .testTarget(name: "SearchIndexTests", dependencies: ["SearchIndex"]),
-        .testTarget(name: "InteropTests", dependencies: ["Interop"]),
+        .testTarget(name: "InteropTests", dependencies: ["Interop", crdt]),
+        .testTarget(name: "LayoutEngineTests", dependencies: ["LayoutEngine", geometry] + core),
+        .testTarget(name: "SyncEngineTests", dependencies: ["SyncEngine", "DocumentStore", crdt]),
         .testTarget(name: "RenderEngineTests", dependencies: ["RenderEngine", geometry]),
     ]
 )

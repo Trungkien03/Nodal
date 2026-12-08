@@ -36,6 +36,12 @@
          <TestableReference skipped = "NO">
             <BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "CanvasUITests" BuildableName = "CanvasUITests" BlueprintName = "CanvasUITests" ReferencedContainer = "container:Packages/UI"></BuildableReference>
          </TestableReference>
+         <TestableReference skipped = "NO">
+            <BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "SyncEngineTests" BuildableName = "SyncEngineTests" BlueprintName = "SyncEngineTests" ReferencedContainer = "container:Packages/Engine"></BuildableReference>
+         </TestableReference>
+         <TestableReference skipped = "NO">
+            <BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "LayoutEngineTests" BuildableName = "LayoutEngineTests" BlueprintName = "LayoutEngineTests" ReferencedContainer = "container:Packages/Engine"></BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction buildConfiguration = "Debug" selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle = "0" useCustomWorkingDirectory = "NO" ignoresPersistentStateOnLaunch = "NO" debugDocumentVersioning = "YES" debugServiceExtension = "internal" allowLocationSimulation = "YES">

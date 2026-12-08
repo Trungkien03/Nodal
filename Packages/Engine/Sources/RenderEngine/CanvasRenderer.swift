@@ -75,20 +75,32 @@ public final class CanvasRenderer {
         self.glyphPipeline = glyph
     }
 
-    /// Thay toàn bộ nội dung. Spike S1 dựng lại cả scene; bản thật cập nhật tăng dần theo op.
+    /// Thay toàn bộ nội dung. Nhãn đã xếp chữ được cache theo nội dung, buffer GPU chỉ cấp phát lại
+    /// khi không đủ chỗ, nên dựng lại thường xuyên (mỗi bước kéo) vẫn rẻ.
+    /// TODO: cập nhật R-tree tăng dần theo đối tượng đổi thay vì dựng lại.
     public func setDisplayList(_ list: DisplayList) {
-        drainInFlightFrames()
         let prepared = PreparedScene(list, atlas: atlas)
         scene = prepared
+        let need = (shapes: prepared.shapes.count + prepared.arrows.count,
+                    segments: prepared.segments.count, glyphs: prepared.glyphs.count)
+        let fits = frames.first.map {
+            $0.shapes.length >= need.shapes * MemoryLayout<GPUShape>.stride
+                && $0.segments.length >= need.segments * MemoryLayout<GPUSegment>.stride
+                && $0.glyphs.length >= need.glyphs * MemoryLayout<GPUGlyph>.stride
+        } ?? false
+        guard !fits else { return }
+
+        // Buffer đang được GPU đọc: chờ xong rồi mới thay. Cấp dư 50% để lần sau khỏi cấp lại.
+        drainInFlightFrames()
+        func grow(_ n: Int) -> Int { n + n / 2 + 64 }
         frames = (0 ..< Self.maxFramesInFlight).compactMap { _ in
             guard
-                let s = makeBuffer(GPUShape.self, count: prepared.shapes.count + prepared.arrows.count),
-                let g = makeBuffer(GPUSegment.self, count: prepared.segments.count),
-                let t = makeBuffer(GPUGlyph.self, count: prepared.glyphs.count)
+                let s = makeBuffer(GPUShape.self, count: grow(need.shapes)),
+                let g = makeBuffer(GPUSegment.self, count: grow(need.segments)),
+                let t = makeBuffer(GPUGlyph.self, count: grow(need.glyphs))
             else { return nil }
             return FrameBuffers(shapes: s, segments: g, glyphs: t)
         }
-        stats.reset()
     }
 
     public var glyphAtlasIsFull: Bool { atlas.isFull }

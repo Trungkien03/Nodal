@@ -13,15 +13,21 @@ Mục tiêu: mọi thay đổi trên canvas là op CRDT thật, lưu bền trên
 | Log op: segment 4 MB, CRC32, fsync ≤ 1 s, cắt đuôi hỏng khi mở | `Engine/Sources/DocumentStore/OpLog.swift` | Ghi dở → mở lại vẫn đúng và ghi tiếp được |
 | Snapshot `state.sqlite` (chỉ ghi đối tượng đổi) + vị trí log | `DocumentStore/SnapshotStore.swift` | Mở = snapshot + phát lại log phía sau |
 | `CanvasDocument` actor: perform/undo/redo/receive, luồng `updates()` | `DocumentStore/CanvasDocument.swift` | |
-| Editor trên canvas: nhấp đúp tạo nút, kéo, Tab thêm nhánh con, Delete, ⌘Z/⇧⌘Z, đổi tên | `UI/Sources/CanvasUI/CanvasEditor*.swift` | Test đầu-cuối: thao tác → đĩa → mở lại |
+| Editor trên canvas: nhấp đúp tạo nút, kéo, Tab thêm nhánh con, Delete, đổi tên | `UI/Sources/CanvasUI/CanvasEditor*.swift` | Test đầu-cuối: thao tác → đĩa → mở lại |
+| Cập nhật scene khi kéo: chỉ sửa nút đang kéo + connector nối với nó; cache xếp chữ; tái dùng buffer GPU | `CanvasUI/SceneBuilder.swift`, `RenderEngine/GlyphAtlas.swift` | 5.000 nút: kéo 3,4 ms/bước (trước ~180 ms), dựng lại 26–29 ms |
+| `UndoManager` hệ thống: menu Edit, ⌘Z đúng ngữ cảnh (ô chữ vs canvas), cử chỉ iPad | `CanvasUI/CanvasEditor.swift` | |
+| `receive` chỉ ghi op làm đổi state | `DocumentStore/CanvasDocument.swift` | Nhận trùng → 0 op ghi thêm |
+| Thư viện nhiều canvas (SwiftData `CanvasMeta`): tạo ⌘N, đổi tên, ghim, xoá, nhận thư mục cũ | `DocumentStore/LibraryStore.swift`, `Features/LibrarySidebar.swift` | 4 test (lưu bền, xoá thư mục, nhận thư mục mồ côi) |
 
 Thư viện tạm ở `~/Library/Application Support/Nodal/canvases/<id>/` (chưa có App Group).
 
-## Còn lại của Phase 2
+Số đo hiệu năng ở bản build có `-O` trên M2 (`swift test -Xswiftc -O --scratch-path .build-opt --filter RebuildPerformance`).
+`swift test -c release` hiện lỗi link SwiftUI trong FeaturesTests (toolchain), nên chưa dùng được làm cổng CI.
 
-- [ ] Cập nhật display list tăng dần: hiện mỗi thay đổi (cả khi kéo) dựng lại toàn bộ scene — ổn với canvas nhỏ, chậm với hàng nghìn node.
-- [ ] Bridge `UndoManager` hệ thống (menu Edit, cử chỉ 3 ngón trên iPad).
+## Còn lại (không chặn spike S2)
+
+- [ ] Dựng lại khi state đổi vẫn ~27 ms với 5.000 nút: làm tăng dần theo đối tượng đổi (cùng R-tree tăng dần).
 - [ ] Nén log: gộp op cũ hơn snapshot; payload nhị phân thay JSON.
-- [ ] `receive` ghi cả op trùng vào log (đúng nhưng tốn chỗ) — lọc theo tập op đã thấy.
 - [ ] Fractional index: thêm phần số nguyên độ dài thay đổi để khoá ngắn theo log.
-- [ ] Thư viện nhiều canvas (SwiftData `CanvasMeta`), App Group khi có Development Team.
+- [ ] "Đã xoá gần đây" 30 ngày thay vì xoá hẳn canvas; Folder/Workspace trong thư viện.
+- [ ] App Group khi có Development Team.

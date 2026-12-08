@@ -95,10 +95,16 @@ public struct CanvasState: Sendable, Equatable, Codable {
 
     /// Đối tượng còn sống, theo z-order: orderKey rồi tới ObjectID (phá hòa tất định).
     public var liveObjects: [ObjectID] {
-        objects.keys.filter(isLive).sorted {
-            let a = orderKey(of: $0), b = orderKey(of: $1)
-            return a != b ? a < b : $0.rawValue.uuidString < $1.rawValue.uuidString
+        // Lấy khoá một lần cho mỗi đối tượng, không tra từ điển trong mỗi lần so sánh.
+        var keyed: [(key: String, id: ObjectID)] = []
+        keyed.reserveCapacity(objects.count)
+        for (id, record) in objects where record.kind != nil {
+            if case .bool(true)? = record.fields[.isDeleted]?.value { continue }
+            let key: String = if case let .string(k)? = record.fields[.orderKey]?.value { k } else { "" }
+            keyed.append((key, id))
         }
+        keyed.sort { $0.key != $1.key ? $0.key < $1.key : $0.id.rawValue.uuidString < $1.id.rawValue.uuidString }
+        return keyed.map(\.id)
     }
 
     /// Dấu thời gian lớn nhất trong state, để đồng hồ cục bộ luôn đi sau mọi op đã thấy.
@@ -127,6 +133,36 @@ public struct CanvasState: Sendable, Equatable, Codable {
             guard let next = storedParent(of: current) else { return parent }
             current = next
         }
+    }
+
+    /// Cha hiệu lực của mọi đối tượng còn sống trong một lượt O(n) — dùng khi dựng cả scene.
+    /// Kết quả trùng với gọi `effectiveParent(of:)` cho từng đối tượng.
+    public func effectiveParents() -> [ObjectID: ObjectID] {
+        var stored: [ObjectID: ObjectID] = [:]
+        for id in objects.keys where isLive(id) {
+            if let p = storedParent(of: id) { stored[id] = p }
+        }
+        // Tìm chu trình trên đồ thị "mỗi nút một cha": 0 = chưa thăm, 1 = đang trên đường đi, 2 = xong.
+        var mark: [ObjectID: UInt8] = [:]
+        var dropped = Set<ObjectID>()
+        for start in stored.keys where mark[start] == nil {
+            var path: [ObjectID] = []
+            var current: ObjectID? = start
+            while let c = current, mark[c] == nil {
+                mark[c] = 1
+                path.append(c)
+                current = stored[c]
+            }
+            if let c = current, mark[c] == 1, let i = path.firstIndex(of: c) {
+                // path[i...] là một chu trình: bỏ cạnh có HLC nhỏ nhất.
+                if let weakest = path[i...].min(by: { parentTimestamp($0) < parentTimestamp($1) }) {
+                    dropped.insert(weakest)
+                }
+            }
+            for p in path { mark[p] = 2 }
+        }
+        for id in dropped { stored[id] = nil }
+        return stored
     }
 
     /// Con trực tiếp (theo cha hiệu lực), theo orderKey.

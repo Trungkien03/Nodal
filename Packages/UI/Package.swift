@@ -24,7 +24,7 @@ let package = Package(
             dependencies: [
                 "DesignSystem",
                 core("NodalCore"), core("NodalCRDT"), core("Geometry"),
-                engine("RenderEngine"), engine("LayoutEngine"), engine("DocumentStore"),
+                engine("RenderEngine"), engine("LayoutEngine"), engine("DocumentStore"), engine("Interop"),
             ]
         ),
         .target(

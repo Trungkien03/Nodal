@@ -19,7 +19,13 @@ public final class CanvasEditor: CanvasInputHandler {
     public private(set) var canRedo = false
     public private(set) var lastError: String?
 
-    @ObservationIgnored private var ids: [ObjectID] = []
+    @ObservationIgnored private var scene = SceneBuilder()
+    /// UndoManager của cửa sổ: menu Edit, ⌘Z trong đúng ngữ cảnh, cử chỉ 3 ngón trên iPad.
+    /// Không có (test) thì undo/redo gọi thẳng `CanvasDocument`.
+    @ObservationIgnored public weak var undoManager: UndoManager?
+    /// Gọi sau mỗi state mới (để thư viện cập nhật số nút, thời gian sửa).
+    @ObservationIgnored public var onStateChange: ((CanvasState) -> Void)?
+    @ObservationIgnored private var receivedInitialState = false
     @ObservationIgnored private var drag: (ids: Set<ObjectID>, start: Point, offset: Point)?
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
 
@@ -32,7 +38,7 @@ public final class CanvasEditor: CanvasInputHandler {
         self.state = await document.state
         session.input = self
         rebuild()
-        if let bounds = SceneBuilder.build(state, selection: []).list.bounds {
+        if let bounds = scene.list.bounds {
             session.camera.center = bounds.center
         }
         updatesTask = Task { [weak self, document] in
@@ -51,25 +57,81 @@ public final class CanvasEditor: CanvasInputHandler {
         canUndo = await document.canUndo
         canRedo = await document.canRedo
         rebuild()
+        // Bản đầu tiên của luồng là state lúc mở, không phải thay đổi.
+        if receivedInitialState { onStateChange?(newState) }
+        receivedInitialState = true
     }
 
+    /// Dựng lại từ state (state hoặc vùng chọn đổi).
     private func rebuild() {
-        let out = SceneBuilder.build(state, selection: selection,
-                                     dragOffset: drag?.offset ?? .zero, dragging: drag?.ids ?? [])
-        ids = out.ids
-        session.setDisplayList(out.list)
+        scene.rebuild(state, selection: selection)
+        redraw()
+    }
+
+    /// Vẽ lại bản đã dựng, áp vị trí kéo tạm thời (không đọc lại state).
+    private func redraw() {
+        if let drag, drag.offset != .zero {
+            session.setDisplayList(scene.applyingDrag(drag.offset, to: drag.ids))
+        } else {
+            session.setDisplayList(scene.list)
+        }
     }
 
     // MARK: Command
 
     private func run(_ command: some Command) {
         Task {
-            do { try await document.perform(command) } catch { lastError = "\(error)" }
+            do {
+                let tx = try await document.perform(command)
+                registerUndo(named: tx.name)
+            } catch {
+                lastError = "\(error)"
+            }
         }
     }
 
-    public func undo() { Task { _ = try? await document.undo() } }
-    public func redo() { Task { _ = try? await document.redo() } }
+    /// Chọn và đưa nút vào giữa màn hình (từ kết quả tìm kiếm).
+    public func reveal(_ id: ObjectID) {
+        guard state.isLive(id), let f = state.frame(of: id) else { return }
+        selection = [id]
+        session.camera.center = Point(f.x + f.z / 2, f.y + f.w / 2)
+        session.camera.zoom = max(session.camera.zoom, 0.8)
+        rebuild()
+    }
+
+    public func undo() {
+        if let undoManager { undoManager.undo() } else { Task { _ = try? await document.undo() } }
+    }
+
+    public func redo() {
+        if let undoManager { undoManager.redo() } else { Task { _ = try? await document.redo() } }
+    }
+
+    // MARK: UndoManager
+    //
+    // Ngăn xếp thật nằm trong CanvasDocument; UndoManager chỉ giữ "vé" theo đúng thứ tự,
+    // mỗi vé gọi document.undo()/redo(). Đăng ký lại trong handler để có redo.
+
+    private func registerUndo(named name: String) {
+        guard let undoManager else { return }
+        let manual = !undoManager.groupsByEvent
+        if manual { undoManager.beginUndoGrouping() }
+        undoManager.registerUndo(withTarget: self) { $0.performUndo(named: name) }
+        undoManager.setActionName(name)
+        if manual { undoManager.endUndoGrouping() }
+    }
+
+    private func performUndo(named name: String) {
+        undoManager?.registerUndo(withTarget: self) { $0.performRedo(named: name) }
+        undoManager?.setActionName(name)
+        Task { _ = try? await document.undo() }
+    }
+
+    private func performRedo(named name: String) {
+        undoManager?.registerUndo(withTarget: self) { $0.performUndo(named: name) }
+        undoManager?.setActionName(name)
+        Task { _ = try? await document.redo() }
+    }
 
     public func rename(_ id: ObjectID, to title: String) {
         guard state.title(of: id) != title else { return }
@@ -84,12 +146,26 @@ public final class CanvasEditor: CanvasInputHandler {
         run(node)
     }
 
-    /// Thêm nút con bên phải nút đang chọn, dưới các con hiện có.
+    /// Thêm nút con cho nút đang chọn (xếp dưới cùng các con hiện có) rồi sắp xếp lại cây.
     public func addChildToSelection() {
         guard selection.count == 1, let parent = selection.first, let f = state.frame(of: parent) else { return }
         let siblings = state.children(of: parent).compactMap(state.frame(of:))
-        let y = (siblings.map { $0.y + $0.w }.max().map { $0 + 20 } ?? f.y) + Self.nodeSize.height / 2
-        addNode(at: Point(f.x + f.z + 80 + Self.nodeSize.width / 2, y), parent: parent)
+        let y = siblings.map { $0.y + $0.w }.max().map { $0 + 20 } ?? f.y
+        let node = CreateNode(frame: [f.x + f.z + 80, y, Self.nodeSize.width, Self.nodeSize.height],
+                              title: "Nhánh mới", parent: parent)
+        selection = [node.id]
+        run(AddChildArranged(node: node))
+    }
+
+    /// Sắp xếp cây chứa nút đang chọn (hoặc mọi cây nếu không chọn gì).
+    public func arrange() {
+        let targets = selection.isEmpty
+            ? state.liveObjects.filter { state.effectiveParent(of: $0) == nil && !state.children(of: $0).isEmpty }
+            : Array(selection)
+        let roots = Set(targets.map { treeRoot(of: $0, in: state) })
+        for root in roots.sorted(by: { $0.rawValue.uuidString < $1.rawValue.uuidString }) {
+            run(ArrangeTree(node: root))
+        }
     }
 
     public func deleteSelection() {
@@ -100,12 +176,11 @@ public final class CanvasEditor: CanvasInputHandler {
     // MARK: CanvasInputHandler
 
     public func pointerDown(at p: Point, clickCount: Int, extend: Bool) -> Bool {
-        guard let index = session.renderer.hitTest(p), ids.indices.contains(index) else {
+        guard let index = session.renderer.hitTest(p), let id = scene.object(at: index) else {
             if clickCount >= 2 { addNode(at: p) } else if !extend { selection = [] }
             rebuild()
             return false
         }
-        let id = ids[index]
         if extend { selection.formSymmetricDifference([id]) } else if !selection.contains(id) { selection = [id] }
         drag = (selection, p, .zero)
         rebuild()
@@ -115,14 +190,14 @@ public final class CanvasEditor: CanvasInputHandler {
     public func pointerDragged(to p: Point) {
         guard let d = drag else { return }
         drag?.offset = p - d.start
-        rebuild()
+        redraw()
     }
 
     public func pointerUp(at p: Point) {
         guard let d = drag else { return }
         drag = nil
         let offset = p - d.start
-        guard offset != .zero else { rebuild(); return }
+        guard offset != .zero else { redraw(); return }
         var frames: [ObjectID: SIMD4<Double>] = [:]
         for id in d.ids {
             guard let f = state.frame(of: id) else { continue }

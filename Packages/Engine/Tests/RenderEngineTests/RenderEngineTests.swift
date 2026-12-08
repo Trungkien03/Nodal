@@ -1,4 +1,5 @@
 import CoreGraphics
+import ImageIO
 import Geometry
 import Metal
 import Testing
@@ -46,4 +47,40 @@ func rendersShapeFillAtCenter() throws {
     func bgra(_ x: Int, _ y: Int) -> [UInt8] { Array(pixels[(y * image.bytesPerRow + x * 4)...].prefix(4)) }
     #expect(bgra(60, 60) == [0, 0, 255, 255])           // trong shape (x 50…150): đỏ, BGRA
     #expect(bgra(2, 2) == [247, 247, 247, 255])         // nền
+}
+
+struct DisplayListExportTests {
+    let list = DisplayList(
+        shapes: [ShapeItem(frame: Rect(x: 0, y: 0, width: 100, height: 50), fill: RGBA(1, 0, 0), label: "A & <B>"),
+                 ShapeItem(frame: Rect(x: 200, y: 0, width: 100, height: 50), kind: .ellipse, fill: RGBA(0, 0, 1))],
+        connectors: [ConnectorItem(points: [Point(100, 25), Point(200, 25)])])
+
+    @Test func svgHasEveryElementAndEscapesText() {
+        let svg = DisplayListExport.svg(list)
+        #expect(svg.contains("<rect x=\"0\" y=\"0\" width=\"100\" height=\"50\""))
+        #expect(svg.contains("<ellipse cx=\"250\""))
+        #expect(svg.contains("<polyline points=\"100,25 200,25\""))
+        #expect(svg.contains(">A &amp; &lt;B&gt;</text>"))
+        #expect(svg.contains("viewBox=\"-40 -40 380 130\""))
+    }
+
+    @Test func pdfHasOnePageOfTheRightSize() throws {
+        let data = DisplayListExport.pdf(list)
+        let doc = try #require(CGPDFDocument(CGDataProvider(data: data as CFData)!))
+        #expect(doc.numberOfPages == 1)
+        let box = try #require(doc.page(at: 1)).getBoxRect(.mediaBox)
+        #expect(box.width == 380 && box.height == 130)
+    }
+
+    @Test func pngDrawsShapesWhereExpected() throws {
+        let data = try #require(DisplayListExport.png(list, scale: 1))
+        let image = try #require(CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+        #expect(image.width == 380 && image.height == 130)
+        // Pixel (x 50, y 60) ảnh = điểm thế giới (10, 20): trong hình chữ nhật đỏ.
+        let ctx = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.draw(image, in: CGRect(x: -50, y: -(130 - 60 - 1), width: 380, height: 130))
+        let px = ctx.data!.assumingMemoryBound(to: UInt8.self)
+        #expect(px[0] > 240 && px[1] < 15 && px[2] < 15)
+    }
 }

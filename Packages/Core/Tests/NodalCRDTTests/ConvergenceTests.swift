@@ -118,3 +118,31 @@ struct ConvergenceTests {
         #expect(s.isLive(id) && s.title(of: id) == "Xin chào")
     }
 }
+
+extension ConvergenceTests {
+    /// Bản O(n) phải cho cùng kết quả với từng lời gọi effectiveParent(of:), kể cả khi có chu trình.
+    @Test(arguments: 0 ..< 100)
+    func batchEffectiveParentsMatchPerObject(seed: UInt64) {
+        var rng = Rng(state: seed &+ 10_000)
+        let canvas = CanvasID()
+        let ids = (0 ..< 12).map { _ in ObjectID() }
+        var state = CanvasState(canvas: canvas)
+        var wall: UInt64 = 1
+        for id in ids {
+            var b = OperationBuilder(canvas: canvas, clock: HybridLogicalClock(replica: ReplicaID()), now: wall)
+            b.create(id, .mindmapNode)
+            state.apply(b.operations)
+        }
+        for _ in 0 ..< 30 { // nhiều máy đổi cha ngẫu nhiên → dễ có chu trình
+            wall += UInt64.random(in: 0 ... 2, using: &rng)
+            var b = OperationBuilder(canvas: canvas, clock: HybridLogicalClock(replica: ReplicaID()), now: wall)
+            b.set(ids.randomElement(using: &rng)!, .parent, .object(ids.randomElement(using: &rng)))
+            if Int.random(in: 0 ..< 8, using: &rng) == 0 { b.set(ids.randomElement(using: &rng)!, .isDeleted, .bool(true)) }
+            state.apply(b.operations)
+        }
+        let batch = state.effectiveParents()
+        for id in state.liveObjects {
+            #expect(batch[id] == state.effectiveParent(of: id))
+        }
+    }
+}

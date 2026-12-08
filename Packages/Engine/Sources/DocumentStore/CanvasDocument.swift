@@ -10,8 +10,8 @@ public actor CanvasDocument {
     public static let snapshotEvery = 500
     public static let syncInterval: Duration = .seconds(1)
 
-    public let canvas: CanvasID
-    public let folder: CanvasFolder
+    public nonisolated let canvas: CanvasID
+    public nonisolated let folder: CanvasFolder
     public private(set) var state: CanvasState
 
     private var clock: HybridLogicalClock
@@ -24,6 +24,16 @@ public actor CanvasDocument {
     private var opsSinceSnapshot = 0
     private var syncTask: Task<Void, Never>?
     private var observers: [UUID: AsyncStream<CanvasState>.Continuation] = [:]
+
+    // Đồng bộ: log chính là outbox. Op của replica này nằm sau `uploadCursor` là op chưa được
+    // server xác nhận; mở lại sau khi app bị tắt vẫn dựng lại được danh sách này từ log.
+    private struct PendingRecord {
+        var operations: [Operation]
+        var end: LogPosition
+    }
+    private var uploadCursor: LogPosition
+    private var pending: [PendingRecord] = []
+    public nonisolated let replica: ReplicaID
 
     public var canUndo: Bool { !undoStack.isEmpty }
     public var canRedo: Bool { !redoStack.isEmpty }
@@ -39,10 +49,18 @@ public actor CanvasDocument {
 
         let snapshots = try SnapshotStore(url: folder.snapshot)
         var (state, position) = try snapshots.load(canvas: canvas)
+        let uploadCursor = try snapshots.metaValue(Self.uploadCursorKey)
+            .flatMap { try? JSONDecoder().decode(LogPosition.self, from: $0) } ?? .start
         var replayed = Set<ObjectID>()
-        let log = try OpLog(directory: folder.opLog, replayFrom: position) { ops in
-            state.apply(ops)
-            replayed.formUnion(ops.map(\.objectID))
+        var pending: [PendingRecord] = []
+        // Đọc từ vị trí sớm hơn giữa snapshot và con trỏ upload. Áp lại op đã có trong snapshot
+        // là vô hại (lũy đẳng).
+        let log = try OpLog(directory: folder.opLog, replayFrom: min(position, uploadCursor)) { ops, end in
+            if end > position, state.apply(ops) { replayed.formUnion(ops.map(\.objectID)) }
+            if end > uploadCursor {
+                let mine = ops.filter { $0.id.replica == replica }
+                if !mine.isEmpty { pending.append(PendingRecord(operations: mine, end: end)) }
+            }
         }
 
         var clock = HybridLogicalClock(replica: replica)
@@ -57,6 +75,9 @@ public actor CanvasDocument {
         self.now = now
         self.dirtyObjects = replayed
         self.opsSinceSnapshot = replayed.isEmpty ? 0 : 1
+        self.uploadCursor = uploadCursor
+        self.pending = pending
+        self.replica = replica
     }
 
     // MARK: Thay đổi
@@ -86,19 +107,31 @@ public actor CanvasDocument {
     }
 
     /// Op từ máy khác. Lũy đẳng: nhận trùng không sao.
-    public func receive(_ ops: [Operation]) throws {
-        let fresh = ops.filter { $0.canvas == canvas }
-        guard !fresh.isEmpty else { return }
-        try log.append(fresh)
-        for op in fresh { clock.observe(op.id, now: now()) }
-        if state.apply(fresh) { didChange(fresh) }
+    ///
+    /// Chỉ ghi vào log op làm state đổi. Op không làm đổi gì đã bị một op khác trong log/snapshot
+    /// lấn át (cùng op, hoặc ghi mới hơn), nên phát lại log mà thiếu nó vẫn ra đúng state.
+    /// Trả về số op mới.
+    @discardableResult
+    public func receive(_ ops: [Operation]) throws -> Int {
+        var next = state
+        var fresh: [Operation] = []
+        for op in ops where op.canvas == canvas {
+            clock.observe(op.id, now: now())
+            if next.apply(op) { fresh.append(op) }
+        }
+        guard !fresh.isEmpty else { return 0 }
+        try log.append(fresh) // ghi log trước khi công bố state
+        state = next
+        didChange(fresh)
+        return fresh.count
     }
 
     private func commit(_ command: some Command) throws -> Transaction {
         var builder = OperationBuilder(canvas: canvas, clock: clock, now: now())
         var next = state
         let tx = try Transaction.perform(command, on: &next, builder: &builder)
-        try log.append(tx.operations) // ghi log trước khi công bố state
+        let end = try log.append(tx.operations) // ghi log trước khi công bố state
+        if !tx.operations.isEmpty { pending.append(PendingRecord(operations: tx.operations, end: end)) }
         clock = builder.clock
         state = next
         didChange(tx.operations)
@@ -111,6 +144,54 @@ public actor CanvasDocument {
         for continuation in observers.values { continuation.yield(state) }
         scheduleSync()
         if opsSinceSnapshot >= Self.snapshotEvery { try? writeSnapshot() }
+    }
+
+    // MARK: Đồng bộ (outbox)
+
+    static let uploadCursorKey = "uploadCursor"
+    static let serverTokenKey = "serverToken"
+
+    /// Lô op cục bộ chưa được server xác nhận.
+    public struct UploadBatch: Sendable {
+        /// Tên tất định: thử lại sau khi app bị tắt tạo cùng tên, server coi là trùng.
+        public var id: String
+        public var operations: [Operation]
+        public var through: LogPosition
+    }
+
+    public var pendingOperationCount: Int { pending.reduce(0) { $0 + $1.operations.count } }
+
+    /// Lô tiếp theo cần gửi: các bản ghi đầu outbox, tối đa `maxOperations` op (ít nhất một bản ghi).
+    public func nextUpload(maxOperations: Int = 400) -> UploadBatch? {
+        guard let first = pending.first else { return nil }
+        var ops: [Operation] = [], through = first.end
+        for record in pending {
+            if !ops.isEmpty, ops.count + record.operations.count > maxOperations { break }
+            ops += record.operations
+            through = record.end
+        }
+        let id = "\(replica)-\(first.end.segment).\(first.end.offset)-\(through.segment).\(through.offset)"
+        return UploadBatch(id: id, operations: ops, through: through)
+    }
+
+    /// Server đã lưu mọi op tới `through`: bỏ khỏi outbox và ghi con trỏ xuống đĩa.
+    public func confirmUpload(through position: LogPosition) throws {
+        guard position > uploadCursor else { return }
+        try log.sync() // con trỏ không được đi trước dữ liệu trên đĩa
+        try snapshots.setMetaValue(Self.uploadCursorKey, try JSONEncoder().encode(position))
+        uploadCursor = position
+        pending.removeAll { $0.end <= position }
+    }
+
+    /// Token "đã nhận tới đâu" của server cho canvas này.
+    public func serverToken() throws -> Data? {
+        try snapshots.metaValue(Self.serverTokenKey)
+    }
+
+    /// Lưu token sau khi op đã nhận được ghi vào log (nhận lại khi mất token là vô hại).
+    public func saveServerToken(_ token: Data?) throws {
+        try log.sync()
+        try snapshots.setMetaValue(Self.serverTokenKey, token)
     }
 
     // MARK: Lưu

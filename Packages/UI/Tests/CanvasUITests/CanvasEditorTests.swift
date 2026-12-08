@@ -57,3 +57,49 @@ struct CanvasEditorTests {
         #expect(state.frame(of: root)?.x == 10)
     }
 }
+
+extension CanvasEditorTests {
+    @Test func systemUndoManagerDrivesDocumentUndoRedo() async throws {
+        let doc = try CanvasDocument(libraryRoot: root, canvas: canvas, replica: replica)
+        let editor = try #require(await CanvasEditor(document: doc))
+        let undoManager = UndoManager()
+        undoManager.groupsByEvent = false
+        editor.undoManager = undoManager
+
+        editor.addNode(at: Point(0, 0))
+        try await waitUntil { editor.state.liveObjects.count == 1 && undoManager.canUndo }
+        #expect(undoManager.undoActionName == "Thêm nút")
+
+        undoManager.undo()
+        try await waitUntil { editor.state.liveObjects.isEmpty }
+        #expect(undoManager.canRedo)
+
+        undoManager.redo()
+        try await waitUntil { editor.state.liveObjects.count == 1 }
+        #expect(undoManager.canUndo)
+    }
+}
+
+extension CanvasEditorTests {
+    @Test func tabAddsArrangedChildrenInOneUndoStep() async throws {
+        let doc = try CanvasDocument(libraryRoot: root, canvas: canvas, replica: replica)
+        let editor = try #require(await CanvasEditor(document: doc))
+        editor.addNode(at: Point(0, 0))
+        try await waitUntil { editor.state.liveObjects.count == 1 }
+        let rootID = editor.state.liveObjects[0]
+        for n in 2 ... 4 {
+            editor.pointerDown(at: Point(0, 0), clickCount: 1, extend: false)
+            editor.pointerUp(at: Point(0, 0))
+            editor.key(.tab)
+            try await waitUntil { editor.state.liveObjects.count == n }
+        }
+        let kids = editor.state.children(of: rootID).compactMap(editor.state.frame(of:)).sorted { $0.y < $1.y }
+        #expect(kids.count == 3)
+        for (a, b) in zip(kids, kids.dropFirst()) { #expect(b.y >= a.y + a.w) } // không chồng nhau
+        let r = try #require(editor.state.frame(of: rootID))
+        #expect(abs((r.y + r.w / 2) - (kids.first!.y + kids.last!.y + kids.last!.w) / 2) < 1) // gốc căn giữa các con
+
+        editor.undo() // một bước: bỏ nhánh thứ ba và trả bố cục cũ
+        try await waitUntil { editor.state.liveObjects.count == 3 }
+    }
+}

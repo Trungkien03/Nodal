@@ -36,6 +36,21 @@ final class SnapshotStore {
         return (CanvasState(canvas: canvas, objects: objects), position)
     }
 
+    /// Giá trị phụ (con trỏ upload, token server…) ghi ngay, độc lập với snapshot.
+    func metaValue(_ key: String) throws -> Data? {
+        var value: Data?
+        try db.run("SELECT value FROM meta WHERE key = ?", [key]) { value = $0.data(0) }
+        return value
+    }
+
+    func setMetaValue(_ key: String, _ value: Data?) throws {
+        if let value {
+            try db.run("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", [key, value])
+        } else {
+            try db.run("DELETE FROM meta WHERE key = ?", [key])
+        }
+    }
+
     func save(_ state: CanvasState, objects ids: some Collection<ObjectID>, position: LogPosition) throws {
         let encoder = JSONEncoder()
         try db.transaction {

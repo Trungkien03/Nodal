@@ -30,9 +30,12 @@ public struct CreateNode: Command {
 /// Đặt frame mới cho nhiều đối tượng (kết thúc một lần kéo).
 public struct SetFrames: Command {
     public var frames: [ObjectID: SIMD4<Double>]
-    public var name: String { "Di chuyển" }
+    public var name: String
 
-    public init(_ frames: [ObjectID: SIMD4<Double>]) { self.frames = frames }
+    public init(_ frames: [ObjectID: SIMD4<Double>], name: String = "Di chuyển") {
+        self.frames = frames
+        self.name = name
+    }
 
     public func makeOperations(on state: CanvasState, into b: inout OperationBuilder) throws {
         for (id, f) in frames.sorted(by: { $0.key.rawValue.uuidString < $1.key.rawValue.uuidString }) {
