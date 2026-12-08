@@ -13,4 +13,5 @@ Những việc không làm được cho tới khi có thứ ở cột "Cần". C
 | Đóng spike S1: fps thật ≥ 118 | MacBook Pro M1 Pro + iPad Pro M2, màn 120 Hz | Offscreen đã đạt, xem `Docs/Spikes/S1-render.md` |
 | AI trên máy (spike S6): đánh giá chất lượng tiếng Việt | 5 người dùng thử | `Intelligence` mới có protocol |
 | Tên sản phẩm chính thức, bundle ID | Quyết định của bạn (PRD §8.4) | Đang dùng `com.example.nodal` |
+| Duyệt ADR-002 (CRDT văn bản: Fugue tự viết) | Quyết định của bạn | `Docs/ADR/002-crdt-van-ban.md`, bằng chứng `Docs/Spikes/S3-text-crdt.md` |
 | Cổng hiệu năng trong CI (`swift test -c release`) | Sửa lỗi link SwiftUI ở FeaturesTests của toolchain | Đo tạm bằng `-Xswiftc -O` |
