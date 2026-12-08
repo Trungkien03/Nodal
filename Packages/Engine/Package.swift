@@ -36,8 +36,11 @@ let package = Package(
         .target(name: "Interop", dependencies: core + [geometry, "LayoutEngine"]),
         .target(name: "Intelligence", dependencies: core),
 
+        .executableTarget(name: "RenderBench", dependencies: ["RenderEngine", geometry], path: "Benchmarks/RenderBench"),
+
         .testTarget(name: "DocumentStoreTests", dependencies: ["DocumentStore"]),
         .testTarget(name: "SearchIndexTests", dependencies: ["SearchIndex"]),
         .testTarget(name: "InteropTests", dependencies: ["Interop"]),
+        .testTarget(name: "RenderEngineTests", dependencies: ["RenderEngine", geometry]),
     ]
 )

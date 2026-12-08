@@ -26,6 +26,7 @@ public struct RootView: View {
                 ContentUnavailableView("Chọn một canvas", systemImage: "square.on.square.dashed")
             }
         }
+        .onAppear { selection = selection ?? sample }
     }
 }
 
