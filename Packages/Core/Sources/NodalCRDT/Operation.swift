@@ -15,6 +15,8 @@ public struct Field: RawRepresentable, Hashable, Sendable, Codable {
     public static let orderKey = Field(rawValue: "orderKey")
     public static let frame = Field(rawValue: "frame")
     public static let title = Field(rawValue: "title")
+    /// Màu nền dạng 0xRRGGBB.
+    public static let fill = Field(rawValue: "style.fill")
 }
 
 public enum FieldValue: Sendable, Codable, Hashable {
@@ -24,6 +26,8 @@ public enum FieldValue: Sendable, Codable, Hashable {
     case string(String)
     case object(ObjectID?)
     case data(Data)
+    /// Vector số, ví dụ frame = [x, y, width, height].
+    case doubles([Double])
 }
 
 /// Đơn vị duy nhất đi qua log, CloudKit và SharePlay.

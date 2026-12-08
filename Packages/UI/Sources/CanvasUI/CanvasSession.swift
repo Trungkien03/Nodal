@@ -19,6 +19,8 @@ public final class CanvasSession {
         didSet { onModeChange?() }
     }
 
+    /// Nhận thao tác chuột/chạm trên đối tượng; nil = chỉ pan/zoom.
+    @ObservationIgnored public weak var input: (any CanvasInputHandler)?
     @ObservationIgnored var requestRedraw: (() -> Void)?
     @ObservationIgnored var onModeChange: (() -> Void)?
 
@@ -28,6 +30,11 @@ public final class CanvasSession {
         self.renderer = renderer
         sceneBounds = displayList.bounds ?? Rect(x: 0, y: 0, width: 1, height: 1)
         camera = Camera(center: sceneBounds.center, zoom: 1)
+    }
+
+    public func setDisplayList(_ list: DisplayList) {
+        renderer.setDisplayList(list)
+        requestRedraw?()
     }
 
     public func pan(byView delta: Point) {
@@ -47,4 +54,19 @@ public final class CanvasSession {
             sceneBounds.midX + sceneBounds.size.width * 0.3 * sin(t * 0.21),
             sceneBounds.midY + sceneBounds.size.height * 0.3 * sin(t * 0.33))
     }
+}
+
+public enum CanvasKey: Sendable {
+    case delete
+    case tab
+}
+
+/// Bộ xử lý thao tác trên canvas. Toạ độ là toạ độ thế giới.
+@MainActor
+public protocol CanvasInputHandler: AnyObject {
+    /// Trả về `true` nếu bắt đầu kéo đối tượng (view không pan nữa).
+    func pointerDown(at point: Point, clickCount: Int, extend: Bool) -> Bool
+    func pointerDragged(to point: Point)
+    func pointerUp(at point: Point)
+    func key(_ key: CanvasKey)
 }

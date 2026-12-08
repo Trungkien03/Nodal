@@ -1,0 +1,157 @@
+import NodalCore
+import simd
+
+/// Một đối tượng trên canvas ở dạng CRDT: loại + một thanh ghi LWW cho mỗi trường.
+public struct ObjectRecord: Sendable, Equatable, Codable {
+    /// nil khi op `set` tới trước op `create` (nhận op sai thứ tự).
+    public internal(set) var kind: ObjectKind?
+    public internal(set) var createdBy: OpID?
+    public internal(set) var fields: [Field: LWWRegister<FieldValue>] = [:]
+}
+
+/// Trạng thái canvas: một giá trị (value type) được dựng hoàn toàn từ tập op.
+///
+/// Áp dụng op có tính giao hoán, kết hợp và lũy đẳng: hai replica nhận cùng tập op
+/// (bất kể thứ tự, bất kể trùng lặp) luôn có `CanvasState` bằng nhau.
+public struct CanvasState: Sendable, Equatable, Codable {
+    public let canvas: CanvasID
+    public private(set) var objects: [ObjectID: ObjectRecord]
+
+    public init(canvas: CanvasID, objects: [ObjectID: ObjectRecord] = [:]) {
+        self.canvas = canvas
+        self.objects = objects
+    }
+
+    // MARK: Áp dụng op
+
+    /// Trả về `true` nếu state thay đổi. Op của canvas khác bị bỏ qua.
+    @discardableResult
+    public mutating func apply(_ op: Operation) -> Bool {
+        guard op.canvas == canvas else { return false }
+        switch op.payload {
+        case let .create(id, kind):
+            var record = objects[id] ?? ObjectRecord()
+            // Hai op create cùng ID (hiếm): op nhỏ nhất thắng để mọi máy cùng kết quả.
+            guard record.createdBy.map({ op.id < $0 }) ?? true else { return false }
+            record.kind = kind
+            record.createdBy = op.id
+            objects[id] = record
+            return true
+
+        case let .set(id, field, value):
+            var record = objects[id] ?? ObjectRecord()
+            if var register = record.fields[field] {
+                guard register.set(value, at: op.id) else { return false }
+                record.fields[field] = register
+            } else {
+                record.fields[field] = LWWRegister(value, at: op.id)
+            }
+            objects[id] = record
+            return true
+        }
+    }
+
+    @discardableResult
+    public mutating func apply(_ ops: some Sequence<Operation>) -> Bool {
+        var changed = false
+        for op in ops { changed = apply(op) || changed }
+        return changed
+    }
+
+    // MARK: Đọc
+
+    public func value(_ field: Field, of id: ObjectID) -> FieldValue? {
+        objects[id]?.fields[field]?.value
+    }
+
+    public func register(_ field: Field, of id: ObjectID) -> LWWRegister<FieldValue>? {
+        objects[id]?.fields[field]
+    }
+
+    /// Đã được tạo và chưa bị xoá.
+    public func isLive(_ id: ObjectID) -> Bool {
+        guard let record = objects[id], record.kind != nil else { return false }
+        if case .bool(true)? = record.fields[.isDeleted]?.value { return false }
+        return true
+    }
+
+    public func kind(of id: ObjectID) -> ObjectKind? { objects[id]?.kind }
+
+    public func title(of id: ObjectID) -> String? {
+        if case let .string(s)? = value(.title, of: id) { return s }
+        return nil
+    }
+
+    /// (x, y, width, height)
+    public func frame(of id: ObjectID) -> SIMD4<Double>? {
+        if case let .doubles(v)? = value(.frame, of: id), v.count == 4 { return SIMD4(v[0], v[1], v[2], v[3]) }
+        return nil
+    }
+
+    public func orderKey(of id: ObjectID) -> String {
+        if case let .string(s)? = value(.orderKey, of: id) { return s }
+        return ""
+    }
+
+    /// Đối tượng còn sống, theo z-order: orderKey rồi tới ObjectID (phá hòa tất định).
+    public var liveObjects: [ObjectID] {
+        objects.keys.filter(isLive).sorted {
+            let a = orderKey(of: $0), b = orderKey(of: $1)
+            return a != b ? a < b : $0.rawValue.uuidString < $1.rawValue.uuidString
+        }
+    }
+
+    /// Dấu thời gian lớn nhất trong state, để đồng hồ cục bộ luôn đi sau mọi op đã thấy.
+    public var latestTimestamp: Timestamp? {
+        objects.values.lazy.flatMap { r in r.fields.values.map(\.timestamp) + (r.createdBy.map { [$0] } ?? []) }.max()
+    }
+
+    // MARK: Cây (mindmap)
+
+    /// Cha hiệu lực sau khi giải chu trình.
+    ///
+    /// Hai lệnh di chuyển đồng thời có thể tạo chu trình (A dưới B, B dưới A). Trong mỗi chu trình,
+    /// cạnh có HLC nhỏ nhất bị bỏ (nút đó thành gốc). Kết quả chỉ phụ thuộc state nên mọi máy giống nhau.
+    /// Cha đã bị xoá cũng coi như không có cha.
+    public func effectiveParent(of id: ObjectID) -> ObjectID? {
+        guard let parent = storedParent(of: id) else { return nil }
+        var path: [ObjectID] = [id]
+        var current = parent
+        while true {
+            if current == id {
+                let weakest = path.min { parentTimestamp($0) < parentTimestamp($1) }
+                return weakest == id ? nil : parent
+            }
+            if path.contains(current) { return parent } // chu trình phía trên, không chứa id
+            path.append(current)
+            guard let next = storedParent(of: current) else { return parent }
+            current = next
+        }
+    }
+
+    /// Con trực tiếp (theo cha hiệu lực), theo orderKey.
+    public func children(of id: ObjectID?) -> [ObjectID] {
+        liveObjects.filter { effectiveParent(of: $0) == id }
+    }
+
+    /// `ancestor` có phải tổ tiên (hiệu lực) của `id` không.
+    public func isAncestor(_ ancestor: ObjectID, of id: ObjectID) -> Bool {
+        var current = effectiveParent(of: id)
+        var steps = 0
+        while let c = current, steps <= objects.count {
+            if c == ancestor { return true }
+            current = effectiveParent(of: c)
+            steps += 1
+        }
+        return false
+    }
+
+    private func storedParent(of id: ObjectID) -> ObjectID? {
+        guard case let .object(p?)? = value(.parent, of: id), p != id, isLive(p) else { return nil }
+        return p
+    }
+
+    private func parentTimestamp(_ id: ObjectID) -> Timestamp {
+        register(.parent, of: id)!.timestamp
+    }
+}

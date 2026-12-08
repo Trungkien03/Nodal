@@ -22,6 +22,7 @@
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A10000000000000000000010 /* NodalMac */ = {isa = PBXFileSystemSynchronizedRootGroup; name = NodalMac; path = Apps/NodalMac; sourceTree = "<group>"; };
 		A10000000000000000000011 /* NodalMobile */ = {isa = PBXFileSystemSynchronizedRootGroup; name = NodalMobile; path = Apps/NodalMobile; sourceTree = "<group>"; };
+		A10000000000000000000012 /* Shared */ = {isa = PBXFileSystemSynchronizedRootGroup; name = Shared; path = Apps/Shared; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -49,6 +50,7 @@
 			children = (
 				A10000000000000000000010 /* NodalMac */,
 				A10000000000000000000011 /* NodalMobile */,
+				A10000000000000000000012 /* Shared */,
 				A10000000000000000000004 /* Config */,
 				A10000000000000000000003 /* Products */,
 			);
@@ -90,6 +92,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000010 /* NodalMac */,
+				A10000000000000000000012 /* Shared */,
 			);
 			name = NodalMac;
 			packageProductDependencies = (
@@ -113,6 +116,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000011 /* NodalMobile */,
+				A10000000000000000000012 /* Shared */,
 			);
 			name = NodalMobile;
 			packageProductDependencies = (

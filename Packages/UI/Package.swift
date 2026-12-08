@@ -23,8 +23,8 @@ let package = Package(
             name: "CanvasUI",
             dependencies: [
                 "DesignSystem",
-                core("NodalCore"), core("Geometry"),
-                engine("RenderEngine"), engine("LayoutEngine"),
+                core("NodalCore"), core("NodalCRDT"), core("Geometry"),
+                engine("RenderEngine"), engine("LayoutEngine"), engine("DocumentStore"),
             ]
         ),
         .target(
@@ -39,5 +39,6 @@ let package = Package(
         ),
 
         .testTarget(name: "FeaturesTests", dependencies: ["Features"]),
+        .testTarget(name: "CanvasUITests", dependencies: ["CanvasUI", core("NodalCore"), core("NodalCRDT"), core("Geometry"), engine("DocumentStore")]),
     ]
 )

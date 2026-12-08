@@ -95,8 +95,41 @@ final class CanvasMTKView: MTKView {
         coordinator?.session.zoom(by: 1 + event.magnification, anchor: Point(anchor.x, anchor.y))
     }
 
+    private var draggingObject = false
+
+    private func worldPoint(_ event: NSEvent) -> Point? {
+        guard let session = coordinator?.session else { return nil }
+        let p = convert(event.locationInWindow, from: nil)
+        return session.camera.viewToWorld(Point(p.x, p.y))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        guard let session = coordinator?.session, let p = worldPoint(event) else { return }
+        draggingObject = session.input?.pointerDown(
+            at: p, clickCount: event.clickCount, extend: event.modifierFlags.contains(.shift)) ?? false
+    }
+
     override func mouseDragged(with event: NSEvent) {
-        coordinator?.session.pan(byView: Point(event.deltaX, event.deltaY))
+        guard let session = coordinator?.session else { return }
+        if draggingObject, let p = worldPoint(event) {
+            session.input?.pointerDragged(to: p)
+        } else {
+            session.pan(byView: Point(event.deltaX, event.deltaY))
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if draggingObject, let p = worldPoint(event) { coordinator?.session.input?.pointerUp(at: p) }
+        draggingObject = false
+    }
+
+    override func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 51, 117: coordinator?.session.input?.key(.delete)   // Delete, Forward Delete
+        case 48: coordinator?.session.input?.key(.tab)            // Tab
+        default: super.keyDown(with: event)
+        }
     }
 }
 
@@ -118,10 +151,35 @@ struct MetalCanvasView: NSViewRepresentable {
 final class CanvasMTKView: MTKView {
     weak var coordinator: CanvasCoordinator?
 
+    private var draggingObject = false
+
+    private func worldPoint(_ g: UIGestureRecognizer) -> Point? {
+        guard let session = coordinator?.session else { return nil }
+        let p = g.location(in: self)
+        return session.camera.viewToWorld(Point(p.x, p.y))
+    }
+
     @objc func handlePan(_ g: UIPanGestureRecognizer) {
-        let t = g.translation(in: self)
-        coordinator?.session.pan(byView: Point(t.x, t.y))
+        guard let session = coordinator?.session, let p = worldPoint(g) else { return }
+        switch g.state {
+        case .began:
+            draggingObject = session.input?.pointerDown(at: p, clickCount: 1, extend: false) ?? false
+        case .changed where draggingObject:
+            session.input?.pointerDragged(to: p)
+        case .ended where draggingObject, .cancelled where draggingObject:
+            session.input?.pointerUp(at: p)
+            draggingObject = false
+        default:
+            let t = g.translation(in: self)
+            session.pan(byView: Point(t.x, t.y))
+        }
         g.setTranslation(.zero, in: self)
+    }
+
+    @objc func handleTap(_ g: UITapGestureRecognizer) {
+        guard let session = coordinator?.session, let p = worldPoint(g) else { return }
+        _ = session.input?.pointerDown(at: p, clickCount: g.numberOfTapsRequired, extend: false)
+        session.input?.pointerUp(at: p)
     }
 
     @objc func handlePinch(_ g: UIPinchGestureRecognizer) {
@@ -141,6 +199,12 @@ struct MetalCanvasView: UIViewRepresentable {
         view.coordinator = context.coordinator
         view.addGestureRecognizer(UIPanGestureRecognizer(target: view, action: #selector(CanvasMTKView.handlePan)))
         view.addGestureRecognizer(UIPinchGestureRecognizer(target: view, action: #selector(CanvasMTKView.handlePinch)))
+        let doubleTap = UITapGestureRecognizer(target: view, action: #selector(CanvasMTKView.handleTap))
+        doubleTap.numberOfTapsRequired = 2
+        let tap = UITapGestureRecognizer(target: view, action: #selector(CanvasMTKView.handleTap))
+        tap.require(toFail: doubleTap)
+        view.addGestureRecognizer(doubleTap)
+        view.addGestureRecognizer(tap)
         context.coordinator.configure(view)
         return view
     }

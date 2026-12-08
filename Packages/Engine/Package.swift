@@ -38,7 +38,7 @@ let package = Package(
 
         .executableTarget(name: "RenderBench", dependencies: ["RenderEngine", geometry], path: "Benchmarks/RenderBench"),
 
-        .testTarget(name: "DocumentStoreTests", dependencies: ["DocumentStore"]),
+        .testTarget(name: "DocumentStoreTests", dependencies: ["DocumentStore", crdt]),
         .testTarget(name: "SearchIndexTests", dependencies: ["SearchIndex"]),
         .testTarget(name: "InteropTests", dependencies: ["Interop"]),
         .testTarget(name: "RenderEngineTests", dependencies: ["RenderEngine", geometry]),

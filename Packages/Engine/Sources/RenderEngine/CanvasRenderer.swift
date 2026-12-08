@@ -2,6 +2,7 @@ import Foundation
 import Geometry
 import Metal
 import QuartzCore
+import simd
 
 /// Renderer Metal của canvas.
 ///
@@ -91,6 +92,17 @@ public final class CanvasRenderer {
     }
 
     public var glyphAtlasIsFull: Bool { atlas.isFull }
+
+    /// Shape trên cùng (chỉ số trong display list) chứa điểm thế giới `p`.
+    public func hitTest(_ p: Point) -> Int? {
+        guard let scene else { return nil }
+        var hits: [Int] = []
+        scene.shapeIndex.query(Rect(origin: p, size: Size(width: 0, height: 0)), into: &hits)
+        return hits.filter { i in
+            let s = scene.shapes[i], d = simd_abs(SIMD2<Float>(p - s.center))
+            return d.x <= s.halfSize.x && d.y <= s.halfSize.y
+        }.max()
+    }
 
     /// Vẽ một frame vào `pass`. `drawable` nil khi render offscreen (benchmark, snapshot).
     @discardableResult

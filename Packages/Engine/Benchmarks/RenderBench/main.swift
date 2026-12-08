@@ -62,5 +62,5 @@ if let dir = snapshotDir {
         CGImageDestinationAddImage(dest, image, nil)
         CGImageDestinationFinalize(dest)
     }
-    print("Ảnh: \(url.path())")
+    print("Ảnh: \(url.path(percentEncoded: false))")
 }

@@ -25,5 +25,3 @@ public struct CanvasFolder: Sendable, Hashable {
     public var preview: URL { root.appending(path: "preview.png") }
 }
 
-// TODO: DocumentActor (một actor cho mỗi canvas đang mở), OpLogWriter (segment + CRC32,
-// fsync ≤ 1 s), SnapshotStore, migration Snapshot(vN) → Snapshot(vN+1).
