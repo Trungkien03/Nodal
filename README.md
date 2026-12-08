@@ -1,0 +1,45 @@
+# Nodal
+
+Visual workspace thuần Swift cho macOS, iPadOS, iOS 26+. Thiết kế: xem PRD v0.3 và Technical Design Document.
+
+## Bắt đầu
+
+```sh
+make open    # mở Nodal.xcworkspace (luôn mở workspace, không mở .xcodeproj)
+make test    # test 3 package bằng swift test
+make test-xcode  # cùng bộ test qua scheme NodalMac (⌘U trong Xcode)
+make deps    # kiểm tra quy tắc phụ thuộc
+```
+
+Trước khi chạy trên máy thật: sửa `BUNDLE_ID_PREFIX` và `DEVELOPMENT_TEAM` trong `Config/Shared.xcconfig`.
+
+## Cấu trúc
+
+```
+Apps/
+  NodalMac/          app macOS (target mỏng, chỉ ghép Features)
+  NodalMobile/       app iPadOS + iOS
+  Extensions/        widget, Quick Look, Share… (chưa tạo)
+Packages/
+  Core/              NodalCore · NodalCRDT · Geometry          — chỉ Foundation + simd
+  Engine/            DocumentStore · LayoutEngine · RenderEngine · SyncEngine
+                     LiveSession · SearchIndex · Knowledge · Interop · Intelligence
+  UI/                DesignSystem · CanvasUI · Features
+Config/              xcconfig dùng chung
+Tools/               script CI
+Resources/Stencils/  định nghĩa stencil
+Docs/ADR/            quyết định kiến trúc
+```
+
+Phụ thuộc chỉ đi từ trên xuống: App → UI → Engine → Core. Trong Engine, module không import lẫn nhau, trừ `SyncEngine → DocumentStore` và `Interop → LayoutEngine`.
+
+## Quy ước
+
+- Swift 6, strict concurrency. Test dùng Swift Testing.
+- Dữ liệu canvas chỉ thay đổi qua `Operation` (NodalCRDT); không ghi trực tiếp vào state.
+- Code mới vào package phù hợp; app target chỉ chứa `@main`, Scene và menu.
+- Thêm file nguồn vào `Apps/*` là đủ — Xcode tự đồng bộ thư mục, không cần sửa project.
+
+## Capability cần bật (khi có team)
+
+iCloud (CloudKit, container `iCloud.<bundle id>`), App Groups (`group.<bundle id>`), Group Activities (SharePlay), Push Notifications (cho CKSyncEngine).

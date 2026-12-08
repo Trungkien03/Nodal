@@ -1,0 +1,11 @@
+/// Loại đối tượng trên canvas. Thuộc tính cụ thể nằm trong các trường LWW (TDD §3.2).
+public enum ObjectKind: Sendable, Codable, Hashable {
+    case shape(stencil: String)
+    case mindmapNode
+    case edge
+    case frame
+    case sticky
+    case text
+    case ink
+    case image
+}

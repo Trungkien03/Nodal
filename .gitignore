@@ -1,0 +1,8 @@
+.DS_Store
+.build/
+Packages/*/.build/
+Packages/*/.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+Nodal.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/

@@ -1,0 +1,47 @@
+import Foundation
+import NodalCore
+
+/// ID của op chính là dấu HLC của nó: duy nhất nhờ ReplicaID.
+public typealias OpID = Timestamp
+
+/// Tên trường của đối tượng (frame, style.fill, title, parent, orderKey, isDeleted…).
+/// Dạng chuỗi để app cũ giữ nguyên được trường chưa biết (TDD §3.2).
+public struct Field: RawRepresentable, Hashable, Sendable, Codable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+
+    public static let isDeleted = Field(rawValue: "isDeleted")
+    public static let parent = Field(rawValue: "parent")
+    public static let orderKey = Field(rawValue: "orderKey")
+    public static let frame = Field(rawValue: "frame")
+    public static let title = Field(rawValue: "title")
+}
+
+public enum FieldValue: Sendable, Codable, Hashable {
+    case bool(Bool)
+    case int(Int64)
+    case double(Double)
+    case string(String)
+    case object(ObjectID?)
+    case data(Data)
+}
+
+/// Đơn vị duy nhất đi qua log, CloudKit và SharePlay.
+public struct Operation: Sendable, Codable, Hashable {
+    public let id: OpID
+    public let canvas: CanvasID
+    public let payload: Payload
+
+    public init(id: OpID, canvas: CanvasID, payload: Payload) {
+        self.id = id
+        self.canvas = canvas
+        self.payload = payload
+    }
+
+    public enum Payload: Sendable, Codable, Hashable {
+        case create(ObjectID, ObjectKind)
+        case set(ObjectID, Field, FieldValue)
+        // TODO(S3): case text(NoteID, TextOp) — chờ spike Automerge vs Fugue.
+        // TODO: case tagAdd / tagRemove (OR-Set).
+    }
+}
