@@ -158,7 +158,7 @@ public struct RootView: View {
         indexTasks[state.canvas] = Task {
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
-            let entries = state.liveObjects.map { ($0, state.title(of: $0) ?? "") }
+            let entries = state.liveObjects.map { ($0, state.title(of: $0) ?? "", state.text(.body, of: $0)) }
             try? await searchIndex.index(canvas: state.canvas, entries: entries)
         }
     }

@@ -82,9 +82,12 @@ public actor CanvasDocument {
 
     // MARK: Thay đổi
 
+    /// - undoable: `false` cho thay đổi có undo riêng (gõ chữ trong ô soạn thảo dùng undo của
+    ///   hệ thống) — không vào ngăn undo của canvas và không xoá ngăn redo.
     @discardableResult
-    public func perform(_ command: some Command) throws -> Transaction {
+    public func perform(_ command: some Command, undoable: Bool = true) throws -> Transaction {
         let tx = try commit(command)
+        guard undoable, !tx.operations.isEmpty else { return tx }
         undoStack.append(tx)
         redoStack.removeAll()
         return tx
@@ -251,7 +254,7 @@ public actor CanvasDocument {
 extension Operation {
     var objectID: ObjectID {
         switch payload {
-        case let .create(id, _), let .set(id, _, _): id
+        case let .create(id, _), let .set(id, _, _), let .text(id, _, _): id
         }
     }
 }

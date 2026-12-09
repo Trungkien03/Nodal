@@ -11,6 +11,7 @@ public struct CanvasEditorView: View {
     @State private var titleDraft = ""
     @Environment(\.undoManager) private var undoManager
     @State private var exporting: (file: ExportedFile, format: CanvasExportFormat)?
+    @State private var importing = false
     private let document: CanvasDocument
     private let title: String
     private let onOpen: ((CanvasState) -> Void)?
@@ -36,6 +37,12 @@ public struct CanvasEditorView: View {
                     .fileExporter(isPresented: Binding(get: { exporting != nil }, set: { if !$0 { exporting = nil } }),
                                   document: exporting?.file, contentType: exporting?.format.contentType ?? .data,
                                   defaultFilename: title) { _ in exporting = nil }
+                    .fileImporter(isPresented: $importing, allowedContentTypes: CanvasImportFormat.contentTypes) { result in
+                        if case let .success(url) = result { editor.importOutline(from: url) }
+                    }
+                    .alert("Lỗi", isPresented: Binding(get: { editor.lastError != nil }, set: { if !$0 { editor.lastError = nil } })) {
+                        Button("OK", role: .cancel) {}
+                    } message: { Text(editor.lastError ?? "") }
             } else {
                 ProgressView()
             }
@@ -61,14 +68,17 @@ public struct CanvasEditorView: View {
     @ViewBuilder
     private func inspector(_ editor: CanvasEditor) -> some View {
         if editor.selection.count == 1, let id = editor.selection.first {
-            HStack(spacing: Spacing.s) {
-                TextField("Tiêu đề", text: $titleDraft)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { editor.rename(id, to: titleDraft) }
-                Button("Thêm nhánh con", systemImage: "arrow.turn.down.right") { editor.addChildToSelection() }
-                Button("Xoá", systemImage: "trash", role: .destructive) { editor.deleteSelection() }
+            VStack(spacing: Spacing.s) {
+                HStack(spacing: Spacing.s) {
+                    TextField("Tiêu đề", text: $titleDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { editor.rename(id, to: titleDraft) }
+                    Button("Thêm nhánh con", systemImage: "arrow.turn.down.right") { editor.addChildToSelection() }
+                    Button("Xoá", systemImage: "trash", role: .destructive) { editor.deleteSelection() }
+                }
+                .labelStyle(.iconOnly)
+                NoteEditor(editor: editor, object: id)
             }
-            .labelStyle(.iconOnly)
             .padding(Spacing.s)
             .frame(maxWidth: 420)
             .background(.regularMaterial, in: .rect(cornerRadius: 12))
@@ -87,6 +97,8 @@ public struct CanvasEditorView: View {
                 .disabled(!editor.canUndo)
             Button("Làm lại", systemImage: "arrow.uturn.forward") { editor.redo() }
                 .disabled(!editor.canRedo)
+            Button("Nhập dàn ý…", systemImage: "square.and.arrow.down") { importing = true }
+                .help("Nhập file OPML hoặc Markdown thành cây nút")
             Menu("Xuất", systemImage: "square.and.arrow.up") {
                 ForEach(CanvasExportFormat.allCases) { format in
                     Button(format.title) {

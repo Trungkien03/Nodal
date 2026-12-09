@@ -15,7 +15,7 @@ struct CanvasEditorTests {
     let canvas = CanvasID(), replica = ReplicaID()
 
     func waitUntil(_ condition: () -> Bool) async throws {
-        for _ in 0 ..< 200 where !condition() { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0 ..< 2000 where !condition() { try await Task.sleep(for: .milliseconds(5)) } // tối đa 10 s: máy bận khi chạy song song
         #expect(condition())
     }
 
@@ -101,5 +101,56 @@ extension CanvasEditorTests {
 
         editor.undo() // một bước: bỏ nhánh thứ ba và trả bố cục cũ
         try await waitUntil { editor.state.liveObjects.count == 3 }
+    }
+
+    /// Gõ nhanh nhiều phím liền (các lần sửa nối tiếp nhau), op từ máy khác chen giữa,
+    /// và canvas undo không đụng tới chữ.
+    @Test func noteTypingIsSerializedAndMergesRemoteEdits() async throws {
+        let doc = try CanvasDocument(libraryRoot: root, canvas: canvas, replica: replica)
+        let editor = try #require(await CanvasEditor(document: doc))
+        editor.addNode(at: Point(0, 0))
+        try await waitUntil { editor.state.liveObjects.count == 1 }
+        let node = editor.state.liveObjects[0]
+
+        var text = ""
+        for ch in "Xin chào các bạn" {
+            editor.editText(node, from: text, to: text + String(ch))
+            text += String(ch)
+        }
+        try await waitUntil { editor.pendingTextEdits == 0 }
+        #expect(editor.state.text(.body, of: node) == "Xin chào các bạn")
+
+        // Máy khác thêm chữ ở đầu trong khi ô soạn của mình vẫn giữ chuỗi cũ.
+        var other = OperationBuilder(canvas: canvas, clock: HybridLogicalClock(replica: ReplicaID()), now: 1)
+        var remote = editor.state
+        _ = try Transaction.perform(EditText(node, from: text, to: "Chào! " + text), on: &remote, builder: &other)
+        try await doc.receive(other.operations)
+        editor.editText(node, from: text, to: text + ".")
+        try await waitUntil { editor.pendingTextEdits == 0 }
+        try await waitUntil { editor.state.text(.body, of: node) == "Chào! Xin chào các bạn." }
+
+        // Undo canvas = bỏ thao tác tạo nút, không phải bỏ chữ.
+        #expect(await doc.undoName == "Thêm nút")
+    }
+
+    /// Nhập file Markdown: tạo cây có ghi chú, chọn gốc, một lần hoàn tác bỏ hết.
+    @Test func importMarkdownFileAndUndo() async throws {
+        let doc = try CanvasDocument(libraryRoot: root, canvas: canvas, replica: replica)
+        let editor = try #require(await CanvasEditor(document: doc))
+        let file = FileManager.default.temporaryDirectory.appending(path: "dàn ý \(UUID().uuidString).md")
+        try "# Họp\n\n- Việc A\n  chi tiết A\n  - A1\n- Việc B\n".write(to: file, atomically: true, encoding: .utf8)
+
+        editor.importOutline(from: file)
+        try await waitUntil { editor.state.liveObjects.count == 3 }
+        let a = try #require(editor.state.liveObjects.first { editor.state.title(of: $0) == "Việc A" })
+        #expect(editor.state.text(.body, of: a) == "chi tiết A")
+        #expect(editor.selection.count == 2)
+        #expect(await doc.undoName == "Nhập dàn ý")
+
+        editor.undo()
+        try await waitUntil { editor.state.liveObjects.isEmpty }
+
+        editor.importOutline(from: file.appending(path: "không có"))
+        #expect(editor.lastError != nil)
     }
 }

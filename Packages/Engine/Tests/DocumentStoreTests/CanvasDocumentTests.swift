@@ -113,4 +113,33 @@ struct CanvasDocumentTests {
         try await doc.perform(a)
         #expect(await iterator.next()?.liveObjects == [a.id])
     }
+
+    /// Ghi chú gõ từng phím: không vào ngăn undo canvas, còn nguyên sau khi mở lại (snapshot + log),
+    /// gõ tiếp sau khi mở lại không trùng ID ký tự.
+    @Test func noteTextSurvivesReopen() async throws {
+        let doc = try open()
+        let node = CreateNode(frame: [0, 0, 100, 40], title: "Ghi chú")
+        try await doc.perform(node)
+        let sentence = "Hôm nay chốt phương án đồng bộ ghi chú. "
+        var text = ""
+        for (k, ch) in (sentence + sentence).enumerated() {
+            let next = text + String(ch)
+            try await doc.perform(EditText(node.id, from: text, to: next), undoable: false)
+            text = next
+            if k == sentence.count { try await doc.writeSnapshot() }
+        }
+        #expect(await doc.state.text(.body, of: node.id) == text)
+        #expect(await doc.undoName == node.name)
+        try await doc.flush()
+
+        let reopened = try open()
+        #expect(await reopened.state.text(.body, of: node.id) == text)
+        try await reopened.perform(EditText(node.id, from: text, to: "Mở lại: " + text), undoable: false)
+        #expect(await reopened.state.text(.body, of: node.id) == "Mở lại: " + text)
+
+        // Mỗi phím một bản ghi log; mã hoá nhị phân giữ bản ghi nhỏ.
+        let logBytes = try FileManager.default.contentsOfDirectory(at: reopened.folder.opLog, includingPropertiesForKeys: [.fileSizeKey])
+            .reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        #expect(logBytes / (text.count + 3) < 400)
+    }
 }

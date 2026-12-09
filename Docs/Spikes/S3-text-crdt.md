@@ -56,14 +56,31 @@ sync, patch) thì còn lớn hơn. Bản phân phối `automergeFFI.xcframework`
 **Đánh đổi chấp nhận:** tự chịu trách nhiệm đúng đắn (giảm bằng test thuộc tính, chạy mỗi lần CI); chưa có
 định dạng (marks) và lịch sử như Automerge.
 
-## Việc còn lại khi tích hợp (Phase sau)
+## Đã tích hợp vào app (2026-12-08)
 
-- **Log op cho văn bản:** JSON hiện quá dài (1,3 MB cho 7.000 op; 5,7 MB nếu mỗi phím một op; giải mã 62–240 ms).
-  Cần: gộp phím gõ thành đoạn trước khi ghi log (theo từ / ≤ 1 s), mã hoá nhị phân cho `TextOp`, và chụp snapshot
-  văn bản khi nén log để mở luôn đi đường snapshot + đuôi ngắn.
-- **Định dạng chữ:** đậm/nghiêng/link theo kiểu Peritext — mark neo vào `CharID` hai đầu, LWW theo HLC.
-- **Con trỏ & selection từ xa:** neo theo `CharID` (cần API đổi offset ↔ `CharID`).
-- **Undo văn bản** theo transaction như `Command`: undo chèn = xoá đúng các `CharID` đó; undo xoá = cần op "hồi sinh".
+| Phần | Ở đâu |
+|---|---|
+| Op `Payload.text(object, field, TextOp)`, trường `Field.body` | `NodalCRDT/Operation.swift` |
+| `ObjectRecord.texts` (lưu trong snapshot SQLite dạng snapshot `NTX2`), đọc snapshot cũ không có trường này | `NodalCRDT/CanvasState.swift` |
+| `TextOp` mã hoá nhị phân (base64 trong JSON): mỗi phím < 400 byte log (có test) | `NodalCRDT/TextCRDT.swift` |
+| Lệnh `EditText(base → new)`: tự dời chỗ sửa khi op từ máy khác tới giữa chừng (`TextChange.rebased`) | `NodalCRDT/CanvasCommands.swift` |
+| `CanvasDocument.perform(_:undoable: false)`: gõ chữ dùng undo của ô soạn thảo, không vào ngăn undo canvas | `DocumentStore/CanvasDocument.swift` |
+| `CanvasEditor.editText` gửi các lần sửa nối tiếp; ô `NoteEditor` trong inspector | `CanvasUI/` |
+| Ô soạn thảo hệ thống TextKit 2 (`NSTextView` / `UITextView`): op từ xa vá đúng đoạn đổi, giữ con trỏ và vùng chọn; không gửi chữ tạm của bộ gõ (Telex) cho tới khi chốt; undo riêng của ô ghi chú | `CanvasUI/NoteEditor.swift`, `NoteTextSync.swift` |
+| Tìm kiếm cả nội dung ghi chú | `SearchIndex`, `Features/RootView.swift` |
+
+Mở ghi chú đi đường snapshot (mỗi 500 op) + đuôi log ≤ 500 op, nên không phải giải mã toàn bộ log JSON.
+
+## Việc còn lại
+
+- **Con trỏ người khác:** neo theo `CharID`, gửi qua kênh hiện diện SharePlay (chờ spike S5).
+- **Vá nhiều chỗ:** op từ xa ở nhiều nơi cùng lúc hiện được gộp thành một đoạn vá (từ chỗ đổi đầu tới chỗ đổi
+  cuối); con trỏ nằm giữa đoạn đó về cuối đoạn. Dùng diff nhiều đoạn nếu thấy khó chịu khi dùng thật.
+- **Undo sau op từ xa:** khi vá op từ xa, các bước undo của ô ghi chú bị xoá (vị trí đã lệch). Làm undo theo
+  `CharID` nếu cần giữ.
+- **Định dạng chữ:** đậm/nghiêng/link kiểu Peritext — mark neo vào `CharID` hai đầu, LWW theo HLC.
+- **Gộp op khi đẩy lên server:** các op chèn liên tiếp của cùng replica nối được thành một đoạn.
 - **Thu gom bia mộ** khi mọi replica đã thấy (cần vector phiên bản từ sync).
-- **TextKit 2:** cầu nối `NSTextContentStorage` ↔ `TextCRDT`.
-- Snapshot không chứa op còn chờ cha; khi nén log phải giữ lại các op đó.
+- **Hiệu năng mỗi phím** với ghi chú rất dài: `CanvasDocument` chép state trước khi áp (copy-on-write chép bảng
+  vị trí của `TextCRDT`). Chưa đo với ghi chú rất dài; đo và tối ưu khi cần.
+- Snapshot văn bản không chứa op còn chờ cha; khi làm nén log phải giữ lại các op đó.

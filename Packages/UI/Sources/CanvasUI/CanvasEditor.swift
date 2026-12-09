@@ -17,7 +17,7 @@ public final class CanvasEditor: CanvasInputHandler {
     public private(set) var selection: Set<ObjectID> = []
     public private(set) var canUndo = false
     public private(set) var canRedo = false
-    public private(set) var lastError: String?
+    public internal(set) var lastError: String?
 
     @ObservationIgnored private var scene = SceneBuilder()
     /// UndoManager của cửa sổ: menu Edit, ⌘Z trong đúng ngữ cảnh, cử chỉ 3 ngón trên iPad.
@@ -28,6 +28,10 @@ public final class CanvasEditor: CanvasInputHandler {
     @ObservationIgnored private var receivedInitialState = false
     @ObservationIgnored private var drag: (ids: Set<ObjectID>, start: Point, offset: Point)?
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
+    /// Lần sửa văn bản chạy nối tiếp: mỗi lần tính trên văn bản sau lần trước.
+    @ObservationIgnored private var textQueue: Task<Void, Never>?
+    /// Số lần sửa văn bản đã gửi mà document chưa áp xong.
+    public private(set) var pendingTextEdits = 0
 
     public static let nodeSize = Size(width: 180, height: 56)
 
@@ -79,7 +83,13 @@ public final class CanvasEditor: CanvasInputHandler {
 
     // MARK: Command
 
-    private func run(_ command: some Command) {
+    /// Đặt vùng chọn (ID chưa có trong state cũng giữ, vì state mới đang tới).
+    func select(_ ids: some Sequence<ObjectID>) {
+        selection = Set(ids)
+        rebuild()
+    }
+
+    func run(_ command: some Command) {
         Task {
             do {
                 let tx = try await document.perform(command)
@@ -131,6 +141,22 @@ public final class CanvasEditor: CanvasInputHandler {
         undoManager?.registerUndo(withTarget: self) { $0.performUndo(named: name) }
         undoManager?.setActionName(name)
         Task { _ = try? await document.redo() }
+    }
+
+    /// Ô soạn ghi chú đổi từ `base` thành `new`. Không vào undo canvas: ô soạn thảo có undo riêng.
+    public func editText(_ id: ObjectID, field: Field = .body, from base: String, to new: String) {
+        guard base != new else { return }
+        pendingTextEdits += 1
+        let previous = textQueue
+        textQueue = Task { [document] in
+            await previous?.value
+            do {
+                try await document.perform(EditText(id, field: field, from: base, to: new), undoable: false)
+            } catch {
+                lastError = "\(error)"
+            }
+            pendingTextEdits -= 1
+        }
     }
 
     public func rename(_ id: ObjectID, to title: String) {

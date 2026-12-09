@@ -98,7 +98,83 @@ public struct Reparent: Command {
 
 extension ReplicaID {
     /// Số ổn định suy từ ReplicaID, dùng làm hậu tố khoá thứ tự.
-    var jitter: UInt64 {
+    public var jitter: UInt64 {
         withUnsafeBytes(of: rawValue.uuid) { $0.load(as: UInt64.self) } | 1
+    }
+}
+
+// MARK: Văn bản
+
+/// Một chỗ sửa liền: thay các ký tự `range` (tính theo `Character`) bằng `replacement`.
+public struct TextChange: Sendable, Equatable {
+    public var range: Range<Int>
+    public var replacement: String
+
+    public init(range: Range<Int>, replacement: String) {
+        self.range = range
+        self.replacement = replacement
+    }
+
+    /// Khác biệt giữa hai chuỗi, gộp thành một chỗ sửa (bỏ phần đầu và phần cuối chung).
+    /// Ô soạn thảo đổi chuỗi theo từng thao tác nên một chỗ sửa là đủ.
+    public static func between(_ old: String, _ new: String) -> TextChange? {
+        guard old != new else { return nil }
+        let a = Array(old), b = Array(new)
+        var prefix = 0
+        while prefix < a.count, prefix < b.count, a[prefix] == b[prefix] { prefix += 1 }
+        var suffix = 0
+        while suffix < a.count - prefix, suffix < b.count - prefix, a[a.count - 1 - suffix] == b[b.count - 1 - suffix] {
+            suffix += 1
+        }
+        return TextChange(range: prefix ..< a.count - suffix, replacement: String(b[prefix ..< b.count - suffix]))
+    }
+
+    /// Dời chỗ sửa này (viết trên `base`) sang văn bản đã có thêm chỗ sửa `other` (cũng viết trên `base`),
+    /// vì op từ máy khác tới trong lúc người dùng gõ.
+    public func rebased(over other: TextChange) -> TextChange {
+        let delta = other.replacement.count - other.range.count
+        func map(_ p: Int, end: Bool) -> Int {
+            if p < other.range.lowerBound || (p == other.range.lowerBound && !end) { return p }
+            if p >= other.range.upperBound { return p + delta }
+            return other.range.lowerBound + other.replacement.count
+        }
+        let lo = map(range.lowerBound, end: false)
+        let hi = max(lo, map(range.upperBound, end: true))
+        return TextChange(range: lo ..< hi, replacement: replacement)
+    }
+}
+
+/// Sửa trường văn bản: ô soạn thảo gửi chuỗi trước (`base`) và sau (`new`) khi người dùng gõ.
+///
+/// Nếu state đã khác `base` (op từ máy khác tới giữa chừng), chỗ sửa được dời theo thay đổi đó
+/// thay vì ghi đè lên nó.
+public struct EditText: Command {
+    public let object: ObjectID
+    public let field: Field
+    public let base: String
+    public let new: String
+    public var name: String { "Sửa ghi chú" }
+
+    public init(_ object: ObjectID, field: Field = .body, from base: String, to new: String) {
+        self.object = object
+        self.field = field
+        self.base = base
+        self.new = new
+    }
+
+    public func makeOperations(on state: CanvasState, into builder: inout OperationBuilder) throws {
+        guard var change = TextChange.between(base, new) else { return }
+        let crdt = state.textCRDT(field, of: object) ?? TextCRDT()
+        let current = crdt.string
+        if current != base, let remote = TextChange.between(base, current) {
+            change = change.rebased(over: remote)
+        }
+        let count = crdt.count
+        let range = min(change.range.lowerBound, count) ..< min(change.range.upperBound, count)
+        for op in crdt.makeDelete(range) { builder.text(object, field, op) }
+        if let insert = crdt.makeInsert(change.replacement, at: range.lowerBound, replica: builder.replica,
+                                        nextSeq: crdt.nextSeq(for: builder.replica)) {
+            builder.text(object, field, insert)
+        }
     }
 }

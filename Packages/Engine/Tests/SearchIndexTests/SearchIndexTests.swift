@@ -39,4 +39,13 @@ struct SearchIndexTests {
         #expect(try await index.search("\"* OR NEAR( -").isEmpty)
         #expect(try await index.search("dữ-liệu").map(\.object) == [n1])
     }
+
+    @Test func findsNoteBody() async throws {
+        let index = try SearchIndex(url: nil)
+        let a = CanvasID(), n = ObjectID()
+        try await index.index(canvas: a, entries: [(n, "Họp tuần", "Chốt ngân sách quảng cáo tháng sau")])
+        let hits = try await index.search("ngan sach")
+        #expect(hits.map(\.object) == [n])
+        #expect(hits.first?.title == "Họp tuần")
+    }
 }

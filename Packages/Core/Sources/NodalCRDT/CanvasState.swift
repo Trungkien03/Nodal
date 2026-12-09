@@ -7,6 +7,33 @@ public struct ObjectRecord: Sendable, Equatable, Codable {
     public internal(set) var kind: ObjectKind?
     public internal(set) var createdBy: OpID?
     public internal(set) var fields: [Field: LWWRegister<FieldValue>] = [:]
+    /// Trường văn bản dài (CRDT chuỗi), tách khỏi thanh ghi LWW.
+    public internal(set) var texts: [Field: TextCRDT] = [:]
+    /// HLC lớn nhất trong các op văn bản đã áp, để đồng hồ cục bộ luôn đi sau chúng.
+    public internal(set) var latestTextOp: OpID?
+
+    init() {}
+
+    enum CodingKeys: String, CodingKey { case kind, createdBy, fields, texts, latestTextOp }
+
+    // Snapshot cũ (trước ADR-002) không có `texts`.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decodeIfPresent(ObjectKind.self, forKey: .kind)
+        createdBy = try c.decodeIfPresent(OpID.self, forKey: .createdBy)
+        fields = try c.decodeIfPresent([Field: LWWRegister<FieldValue>].self, forKey: .fields) ?? [:]
+        texts = try c.decodeIfPresent([Field: TextCRDT].self, forKey: .texts) ?? [:]
+        latestTextOp = try c.decodeIfPresent(OpID.self, forKey: .latestTextOp)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(kind, forKey: .kind)
+        try c.encodeIfPresent(createdBy, forKey: .createdBy)
+        try c.encode(fields, forKey: .fields)
+        if !texts.isEmpty { try c.encode(texts, forKey: .texts) }
+        try c.encodeIfPresent(latestTextOp, forKey: .latestTextOp)
+    }
 }
 
 /// Trạng thái canvas: một giá trị (value type) được dựng hoàn toàn từ tập op.
@@ -48,6 +75,16 @@ public struct CanvasState: Sendable, Equatable, Codable {
             }
             objects[id] = record
             return true
+
+        case let .text(id, field, textOp):
+            var record = objects.removeValue(forKey: id) ?? ObjectRecord()
+            // Bỏ trống chỗ trong từ điển khi sửa để TextCRDT được sửa tại chỗ, không chép.
+            var text = record.texts.removeValue(forKey: field) ?? TextCRDT()
+            let changed = text.apply(textOp)
+            record.texts[field] = text
+            if changed, record.latestTextOp.map({ $0 < op.id }) ?? true { record.latestTextOp = op.id }
+            objects[id] = record
+            return changed
         }
     }
 
@@ -88,6 +125,15 @@ public struct CanvasState: Sendable, Equatable, Codable {
         return nil
     }
 
+    /// Văn bản của trường dạng văn bản (`.body`…); rỗng nếu chưa có.
+    public func text(_ field: Field, of id: ObjectID) -> String {
+        objects[id]?.texts[field]?.string ?? ""
+    }
+
+    public func textCRDT(_ field: Field, of id: ObjectID) -> TextCRDT? {
+        objects[id]?.texts[field]
+    }
+
     public func orderKey(of id: ObjectID) -> String {
         if case let .string(s)? = value(.orderKey, of: id) { return s }
         return ""
@@ -109,7 +155,9 @@ public struct CanvasState: Sendable, Equatable, Codable {
 
     /// Dấu thời gian lớn nhất trong state, để đồng hồ cục bộ luôn đi sau mọi op đã thấy.
     public var latestTimestamp: Timestamp? {
-        objects.values.lazy.flatMap { r in r.fields.values.map(\.timestamp) + (r.createdBy.map { [$0] } ?? []) }.max()
+        objects.values.lazy.flatMap { r in
+            r.fields.values.map(\.timestamp) + [r.createdBy, r.latestTextOp].compactMap { $0 }
+        }.max()
     }
 
     // MARK: Cây (mindmap)

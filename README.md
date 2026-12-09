@@ -17,7 +17,10 @@ Trước khi chạy trên máy thật: sửa `BUNDLE_ID_PREFIX` và `DEVELOPMENT
 
 - Thư viện nhiều canvas (⌘N, đổi tên, ghim, xoá), tìm kiếm không dấu xuyên mọi canvas.
 - Canvas Metal: nhấp đúp thêm nút, kéo, Tab thêm nhánh (tự sắp xếp), Delete, ⇧⌘L sắp xếp, ⌘Z/⇧⌘Z.
-- Xuất PNG, PDF, SVG, Markdown, OPML.
+- Ghi chú cho từng nút (CRDT văn bản Fugue, ADR-002): gõ cùng lúc trên nhiều máy không mất chữ, giữ con trỏ;
+  tìm kiếm được cả nội dung ghi chú.
+- Nhập dàn ý OPML/Markdown thành cây nút (tiêu đề, danh sách lồng nhau, đoạn văn thành ghi chú).
+- Xuất PNG, PDF, SVG, Markdown, OPML (dàn ý kèm ghi chú).
 - Lưu bằng log op CRDT + snapshot; đồng bộ đã có logic (outbox, push/pull), chờ CloudKit.
 
 Việc đang chờ tài khoản/thiết bị: `Docs/Backlog.md`. Tiến độ: `Docs/Phase2-local-core.md`, `Docs/Spikes/`.

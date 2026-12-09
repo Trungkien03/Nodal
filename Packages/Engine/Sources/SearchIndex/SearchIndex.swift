@@ -5,7 +5,9 @@ import SQLite3
 /// Chỉ mục tìm kiếm toàn thư viện (TDD §7): SQLite FTS5, tokenizer `unicode61 remove_diacritics 2`,
 /// cộng chuẩn hoá đ → d để gõ không dấu vẫn ra kết quả có dấu. Tìm theo tiền tố từng từ.
 ///
-/// TODO: Core Spotlight (CSSearchableIndex) + deep link nodal://canvas/<id>/node/<id>; nội dung ghi chú.
+/// Tìm trong cả tiêu đề và nội dung ghi chú; kết quả hiện tiêu đề.
+///
+/// TODO: Core Spotlight (CSSearchableIndex) + deep link nodal://canvas/<id>/node/<id>.
 public actor SearchIndex {
     public struct Hit: Sendable, Hashable {
         public var canvas: CanvasID
@@ -33,12 +35,18 @@ public actor SearchIndex {
 
     /// Thay toàn bộ mục của một canvas.
     public func index(canvas: CanvasID, entries: [(object: ObjectID, title: String)]) throws {
+        try index(canvas: canvas, entries: entries.map { ($0.object, $0.title, "") })
+    }
+
+    /// Thay toàn bộ mục của một canvas; `body` là nội dung ghi chú của nút.
+    public func index(canvas: CanvasID, entries: [(object: ObjectID, title: String, body: String)]) throws {
         try Self.exec(db, "BEGIN IMMEDIATE")
         do {
             try run("DELETE FROM nodes WHERE canvas = ?", [canvas.description])
-            for entry in entries where !entry.title.isEmpty {
+            for entry in entries where !entry.title.isEmpty || !entry.body.isEmpty {
+                let text = entry.body.isEmpty ? entry.title : entry.title + "\n" + entry.body
                 try run("INSERT INTO nodes(canvas, object, title, folded) VALUES(?, ?, ?, ?)",
-                        [canvas.description, entry.object.description, entry.title, SearchNormalizer.fold(entry.title)])
+                        [canvas.description, entry.object.description, entry.title, SearchNormalizer.fold(text)])
             }
             try Self.exec(db, "COMMIT")
         } catch {

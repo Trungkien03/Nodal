@@ -17,6 +17,8 @@ public struct Field: RawRepresentable, Hashable, Sendable, Codable {
     public static let title = Field(rawValue: "title")
     /// Màu nền dạng 0xRRGGBB.
     public static let fill = Field(rawValue: "style.fill")
+    /// Nội dung ghi chú (văn bản dài, CRDT Fugue).
+    public static let body = Field(rawValue: "body")
 }
 
 public enum FieldValue: Sendable, Codable, Hashable {
@@ -45,7 +47,8 @@ public struct Operation: Sendable, Codable, Hashable {
     public enum Payload: Sendable, Codable, Hashable {
         case create(ObjectID, ObjectKind)
         case set(ObjectID, Field, FieldValue)
-        // TODO(S3): case text(NoteID, TextOp) — chờ spike Automerge vs Fugue.
+        /// Sửa văn bản của một trường dạng văn bản (ADR-002: Fugue).
+        case text(ObjectID, Field, TextOp)
         // TODO: case tagAdd / tagRemove (OR-Set).
     }
 }

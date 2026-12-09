@@ -22,6 +22,10 @@ public struct OperationBuilder: Sendable {
     public mutating func set(_ id: ObjectID, _ field: Field, _ value: FieldValue) {
         operations.append(Operation(id: clock.tick(now: now), canvas: canvas, payload: .set(id, field, value)))
     }
+
+    public mutating func text(_ id: ObjectID, _ field: Field, _ op: TextOp) {
+        operations.append(Operation(id: clock.tick(now: now), canvas: canvas, payload: .text(id, field, op)))
+    }
 }
 
 /// Một thao tác người dùng = một Command = một bước undo (TDD §5).
@@ -67,6 +71,8 @@ public struct Transaction: Sendable {
             case let .set(id, field, _):
                 let key = FieldKey(object: id, field: field)
                 if previous[key] == nil { previous[key] = .some(before.value(field, of: id)) }
+            case .text:
+                break // văn bản có undo riêng của ô soạn thảo, không vào ngăn undo của canvas
             }
         }
         self.previous = previous

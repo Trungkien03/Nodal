@@ -19,9 +19,54 @@ public struct CharID: Hashable, Sendable, Codable, Comparable {
 
 /// Op văn bản. Chèn được gộp thành "đoạn": ký tự thứ k > 0 có id seq+k và là con phải của ký tự
 /// liền trước, nên gõ liền một đoạn dài chỉ tốn một op.
-public enum TextOp: Sendable, Codable, Hashable {
+public enum TextOp: Sendable, Hashable {
     case insert(start: CharID, parent: CharID?, side: TextCRDT.Side, text: String)
     case delete(replica: ReplicaID, seqs: ClosedRange<UInt32>)
+}
+
+/// Mã hoá nhị phân gọn (trong JSON là một chuỗi base64), vì mỗi phím gõ là một op trong log.
+/// Chèn: 0x00 | side<<1 | (có cha)<<2 · UUID · varint seq · [UUID cha · varint seq cha] · UTF-8.
+/// Xoá: 0x01 · UUID · varint seq đầu · varint độ dài - 1.
+extension TextOp: Codable {
+    public init(from decoder: Decoder) throws {
+        let data = try decoder.singleValueContainer().decode(Data.self)
+        var r = ByteReader(data: [UInt8](data))
+        func uuid() throws -> ReplicaID {
+            ReplicaID(UUID(uuid: try r.bytes(16).withUnsafeBytes { $0.loadUnaligned(as: uuid_t.self) }))
+        }
+        func seq() throws -> UInt32 {
+            guard let v = UInt32(exactly: try r.varint()) else { throw TextCRDTError.corruptSnapshot }
+            return v
+        }
+        let tag = try r.bytes(1).first!
+        if tag & 1 == 1 {
+            let replica = try uuid(), lo = try seq(), extra = try seq()
+            guard lo <= UInt32.max - extra else { throw TextCRDTError.corruptSnapshot }
+            self = .delete(replica: replica, seqs: lo ... lo + extra)
+        } else {
+            let start = CharID(replica: try uuid(), seq: try seq())
+            let parent = tag & 4 != 0 ? CharID(replica: try uuid(), seq: try seq()) : nil
+            let text = String(decoding: try r.bytes(r.data.count - r.offset), as: UTF8.self)
+            self = .insert(start: start, parent: parent, side: tag & 2 != 0 ? .right : .left, text: text)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var w = ByteWriter()
+        func uuid(_ r: ReplicaID) { withUnsafeBytes(of: r.rawValue.uuid) { w.bytes(Array($0)) } }
+        switch self {
+        case let .insert(start, parent, side, text):
+            w.bytes([(side == .right ? 2 : 0) | (parent != nil ? 4 : 0)])
+            uuid(start.replica); w.varint(UInt64(start.seq))
+            if let parent { uuid(parent.replica); w.varint(UInt64(parent.seq)) }
+            w.bytes(Array(text.utf8))
+        case let .delete(replica, seqs):
+            w.bytes([1])
+            uuid(replica); w.varint(UInt64(seqs.lowerBound)); w.varint(UInt64(seqs.upperBound - seqs.lowerBound))
+        }
+        var c = encoder.singleValueContainer()
+        try c.encode(Data(w.data))
+    }
 }
 
 public enum TextCRDTError: Error { case corruptSnapshot }
@@ -196,6 +241,13 @@ public struct TextCRDT: Sendable {
     /// Chèn `text` tại vị trí ký tự hiển thị `offset`. `nextSeq` là số thứ tự kế tiếp của replica
     /// (người gọi giữ và tăng thêm `text.count`).
     public mutating func insert(_ text: String, at offset: Int, replica: ReplicaID, nextSeq: UInt32) -> TextOp? {
+        guard let op = makeInsert(text, at: offset, replica: replica, nextSeq: nextSeq) else { return nil }
+        apply(op)
+        return op
+    }
+
+    /// Op chèn `text` tại `offset` mà không áp vào (để Command sinh op từ state chỉ đọc).
+    public func makeInsert(_ text: String, at offset: Int, replica: ReplicaID, nextSeq: UInt32) -> TextOp? {
         guard !text.isEmpty else { return nil }
         let before = offset > 0 ? visibleLocation(offset - 1) : nil
         let origin = before.map(keyAt) ?? Self.root
@@ -208,13 +260,18 @@ public struct TextCRDT: Sendable {
             let nextLocation = before.flatMap(next) ?? (0, 0)
             (parent, side) = (charID(keyAt(nextLocation)), .left)
         }
-        let op = TextOp.insert(start: CharID(replica: replica, seq: nextSeq), parent: parent, side: side, text: text)
-        apply(op)
-        return op
+        return TextOp.insert(start: CharID(replica: replica, seq: nextSeq), parent: parent, side: side, text: text)
     }
 
     /// Xoá các ký tự hiển thị trong `range`. Trả về op xoá, gộp seq liên tiếp theo replica.
     public mutating func delete(_ range: Range<Int>) -> [TextOp] {
+        let ops = makeDelete(range)
+        for op in ops { apply(op) }
+        return ops
+    }
+
+    /// Op xoá `range` mà không áp vào.
+    public func makeDelete(_ range: Range<Int>) -> [TextOp] {
         guard !range.isEmpty, var l = visibleLocation(range.lowerBound) else { return [] }
         var keys: [Key] = []
         while keys.count < range.count {
@@ -235,8 +292,26 @@ public struct TextCRDT: Sendable {
             }
             ops.append(.delete(replica: replica, seqs: start ... last))
         }
-        for op in ops { apply(op) }
-        return ops
+        return ops.sorted(by: Self.deleteOrder)
+    }
+
+    private static func deleteOrder(_ a: TextOp, _ b: TextOp) -> Bool {
+        guard case let .delete(ra, sa) = a, case let .delete(rb, sb) = b else { return false }
+        return ra.rawValue.uuidString != rb.rawValue.uuidString
+            ? ra.rawValue.uuidString < rb.rawValue.uuidString : sa.lowerBound < sb.lowerBound
+    }
+
+    /// Số thứ tự kế tiếp chưa dùng của `replica` trong văn bản này.
+    public func nextSeq(for replica: ReplicaID) -> UInt32 {
+        guard let r = replicaIndex[replica] else { return 0 }
+        var next: UInt32 = 0
+        for b in blocks {
+            for k in b.keys where k >> 32 == Key(r) { next = max(next, UInt32(truncatingIfNeeded: k) + 1) }
+        }
+        for list in waitingInserts.values {
+            for (k, _, _) in list where k >> 32 == Key(r) { next = max(next, UInt32(truncatingIfNeeded: k) + 1) }
+        }
+        return next
     }
 
     // MARK: Áp op (cục bộ hoặc từ xa) — lũy đẳng, giao hoán
@@ -476,6 +551,40 @@ public struct TextCRDT: Sendable {
             if sides[i] == .left { left[parents[i], default: []].append(keys[i]) }
             else { right[parents[i], default: []].append(keys[i]) }
         }
+    }
+}
+
+extension TextCRDT: Equatable {
+    /// Bằng nhau theo nội dung CRDT: cùng phần tử (ID, ký tự, xoá) theo cùng thứ tự. Chỉ số
+    /// replica nội bộ có thể khác nhau giữa hai bản nên so qua `CharID`.
+    public static func == (a: TextCRDT, b: TextCRDT) -> Bool {
+        guard a.elementsCount == b.elementsCount else { return false }
+        var ia = a.makeElementIterator(), ib = b.makeElementIterator()
+        while let ea = ia.next() {
+            guard let eb = ib.next(), ea.deleted == eb.deleted, ea.char == eb.char,
+                  UInt32(truncatingIfNeeded: ea.key) == UInt32(truncatingIfNeeded: eb.key),
+                  a.replicas[Int(ea.key >> 32)] == b.replicas[Int(eb.key >> 32)] else { return false }
+        }
+        return true
+    }
+
+    private func makeElementIterator() -> some IteratorProtocol<(key: Key, char: Character, deleted: Bool)> {
+        order.lazy.flatMap { [blocks] bid in
+            let b = blocks[bid]
+            return b.keys.indices.lazy.map { (key: b.keys[$0], char: b.chars[$0], deleted: b.deleted[$0]) }
+        }.makeIterator()
+    }
+}
+
+/// Lưu trong snapshot canvas dưới dạng snapshot nhị phân của Fugue.
+extension TextCRDT: Codable {
+    public init(from decoder: Decoder) throws {
+        try self.init(snapshot: try decoder.singleValueContainer().decode(Data.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(try snapshot())
     }
 }
 
