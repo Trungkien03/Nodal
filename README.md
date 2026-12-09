@@ -19,6 +19,7 @@ Trước khi chạy trên máy thật: sửa `BUNDLE_ID_PREFIX` và `DEVELOPMENT
 - Canvas Metal: nhấp đúp thêm nút, kéo, Tab thêm nhánh (tự sắp xếp), Delete, ⇧⌘L sắp xếp, ⌘Z/⇧⌘Z.
 - Ghi chú cho từng nút (CRDT văn bản Fugue, ADR-002): gõ cùng lúc trên nhiều máy không mất chữ, giữ con trỏ;
   tìm kiếm được cả nội dung ghi chú.
+- Sơ đồ: nối hai nút (⌘K), connector vuông góc tự né nút (spike S4).
 - Nhập dàn ý OPML/Markdown thành cây nút (tiêu đề, danh sách lồng nhau, đoạn văn thành ghi chú).
 - Xuất PNG, PDF, SVG, Markdown, OPML (dàn ý kèm ghi chú).
 - Lưu bằng log op CRDT + snapshot; đồng bộ đã có logic (outbox, push/pull), chờ CloudKit.

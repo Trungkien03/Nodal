@@ -20,9 +20,24 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		A10000000000000000000010 /* NodalMac */ = {isa = PBXFileSystemSynchronizedRootGroup; name = NodalMac; path = Apps/NodalMac; sourceTree = "<group>"; };
-		A10000000000000000000011 /* NodalMobile */ = {isa = PBXFileSystemSynchronizedRootGroup; name = NodalMobile; path = Apps/NodalMobile; sourceTree = "<group>"; };
-		A10000000000000000000012 /* Shared */ = {isa = PBXFileSystemSynchronizedRootGroup; name = Shared; path = Apps/Shared; sourceTree = "<group>"; };
+		A10000000000000000000010 /* NodalMac */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			name = NodalMac;
+			path = Apps/NodalMac;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000011 /* NodalMobile */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			name = NodalMobile;
+			path = Apps/NodalMobile;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000012 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			name = Shared;
+			path = Apps/Shared;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -247,6 +262,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = 7WWD56Z85U;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
@@ -272,6 +288,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = 7WWD56Z85U;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
@@ -296,6 +313,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 7WWD56Z85U;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Nodal;
@@ -324,6 +342,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 7WWD56Z85U;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Nodal;

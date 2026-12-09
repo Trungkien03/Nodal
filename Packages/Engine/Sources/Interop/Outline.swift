@@ -21,7 +21,7 @@ public enum Outline {
     public static func items(from state: CanvasState) -> [Item] {
         var children: [ObjectID?: [ObjectID]] = [:]
         let parents = state.effectiveParents()
-        for id in state.liveObjects { children[parents[id], default: []].append(id) }
+        for id in state.liveObjects where state.kind(of: id) != .edge { children[parents[id], default: []].append(id) }
         func ordered(_ ids: [ObjectID]) -> [ObjectID] {
             ids.sorted {
                 let a = state.frame(of: $0) ?? .zero, b = state.frame(of: $1) ?? .zero

@@ -71,9 +71,36 @@ public struct DeleteObjects: Command {
         while let id = stack.popLast() {
             if all.insert(id).inserted { stack += state.children(of: id) }
         }
+        // Connector nối vào nút bị xoá cũng xoá theo (cùng bước undo nên hoàn tác đưa về cả hai).
+        for id in state.liveObjects where state.kind(of: id) == .edge {
+            guard case let .object(s?)? = state.value(.source, of: id), case let .object(t?)? = state.value(.target, of: id) else { continue }
+            if all.contains(s) || all.contains(t) { all.insert(id) }
+        }
         for id in all.sorted(by: { $0.rawValue.uuidString < $1.rawValue.uuidString }) {
             b.set(id, .isDeleted, .bool(true))
         }
+    }
+}
+
+/// Nối hai nút bằng connector (sơ đồ: BPMN, UML, ERD…). Đường đi được định tuyến khi vẽ,
+/// không lưu: chỉ hai đầu là dữ liệu.
+public struct CreateEdge: Command {
+    public let id: ObjectID
+    public var source: ObjectID
+    public var target: ObjectID
+    public var name: String { "Nối" }
+
+    public init(id: ObjectID = ObjectID(), from source: ObjectID, to target: ObjectID) {
+        self.id = id; self.source = source; self.target = target
+    }
+
+    public func makeOperations(on state: CanvasState, into b: inout OperationBuilder) throws {
+        for end in [source, target] where !state.isLive(end) { throw NodalError.objectNotFound(end) }
+        let last = state.liveObjects.last.map(state.orderKey(of:))
+        b.create(id, .edge)
+        b.set(id, .source, .object(source))
+        b.set(id, .target, .object(target))
+        b.set(id, .orderKey, .string(FractionalIndex.between(last, nil, jitter: b.replica.jitter)))
     }
 }
 

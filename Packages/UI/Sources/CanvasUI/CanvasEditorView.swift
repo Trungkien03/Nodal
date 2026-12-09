@@ -106,6 +106,10 @@ public struct CanvasEditorView: View {
                     }
                 }
             }
+            Button("Nối", systemImage: "arrow.triangle.turn.up.right.diamond") { editor.connectSelection() }
+                .keyboardShortcut("k", modifiers: [.command])
+                .disabled(!editor.canConnectSelection)
+                .help("Chọn hai nút (⇧-nhấp) rồi nối bằng đường vuông góc (⌘K)")
             Button("Sắp xếp", systemImage: "rectangle.3.group") { editor.arrange() }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
             Button("Thêm nút", systemImage: "plus.square") {

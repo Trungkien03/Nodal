@@ -125,6 +125,14 @@ public struct CanvasState: Sendable, Equatable, Codable {
         return nil
     }
 
+    /// Hai đầu của connector, nếu đối tượng là connector còn sống và cả hai đầu còn sống.
+    public func edgeEnds(of id: ObjectID) -> (source: ObjectID, target: ObjectID)? {
+        guard kind(of: id) == .edge, isLive(id),
+              case let .object(s?)? = value(.source, of: id), case let .object(t?)? = value(.target, of: id),
+              isLive(s), isLive(t) else { return nil }
+        return (s, t)
+    }
+
     /// Văn bản của trường dạng văn bản (`.body`…); rỗng nếu chưa có.
     public func text(_ field: Field, of id: ObjectID) -> String {
         objects[id]?.texts[field]?.string ?? ""

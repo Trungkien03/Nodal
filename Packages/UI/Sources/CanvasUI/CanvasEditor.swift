@@ -194,6 +194,21 @@ public final class CanvasEditor: CanvasInputHandler {
         }
     }
 
+    /// Nối hai nút đang chọn: từ nút bên trái (hoặc bên trên) sang nút còn lại.
+    public func connectSelection() {
+        let nodes = selection.filter { state.isLive($0) && state.frame(of: $0) != nil }
+        guard nodes.count == 2 else { return }
+        let ordered = nodes.sorted {
+            let a = state.frame(of: $0)!, b = state.frame(of: $1)!
+            return a.x != b.x ? a.x < b.x : a.y < b.y
+        }
+        run(CreateEdge(from: ordered[0], to: ordered[1]))
+    }
+
+    public var canConnectSelection: Bool {
+        selection.filter { state.isLive($0) && state.frame(of: $0) != nil }.count == 2
+    }
+
     public func deleteSelection() {
         guard !selection.isEmpty else { return }
         run(DeleteObjects(selection))

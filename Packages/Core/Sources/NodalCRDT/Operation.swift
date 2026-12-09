@@ -19,6 +19,9 @@ public struct Field: RawRepresentable, Hashable, Sendable, Codable {
     public static let fill = Field(rawValue: "style.fill")
     /// Nội dung ghi chú (văn bản dài, CRDT Fugue).
     public static let body = Field(rawValue: "body")
+    /// Hai đầu của connector (`ObjectKind.edge`).
+    public static let source = Field(rawValue: "source")
+    public static let target = Field(rawValue: "target")
 }
 
 public enum FieldValue: Sendable, Codable, Hashable {
