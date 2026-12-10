@@ -1,6 +1,6 @@
 # Lệnh thường dùng. Chạy `make` để xem danh sách.
 DERIVED := .build/DerivedData
-XCB := xcodebuild -workspace Nodal.xcworkspace -derivedDataPath $(DERIVED)
+XCB := xcodebuild -workspace Nodal.xcworkspace -derivedDataPath $(DERIVED) -allowProvisioningUpdates
 
 .PHONY: help test test-xcode deps mac ios open clean
 

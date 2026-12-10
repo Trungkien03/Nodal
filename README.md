@@ -11,7 +11,7 @@ make test-xcode  # cùng bộ test qua scheme NodalMac (⌘U trong Xcode)
 make deps    # kiểm tra quy tắc phụ thuộc
 ```
 
-Trước khi chạy trên máy thật: sửa `BUNDLE_ID_PREFIX` và `DEVELOPMENT_TEAM` trong `Config/Shared.xcconfig`.
+Bundle ID, Team và entitlements iCloud nằm trong `Config/`. `make mac` tự tạo provisioning profile (`-allowProvisioningUpdates`); máy mới cần đăng ký vào Team (`-allowProvisioningDeviceRegistration` hoặc mở bằng Xcode).
 
 ## Tính năng hiện có
 
@@ -22,7 +22,7 @@ Trước khi chạy trên máy thật: sửa `BUNDLE_ID_PREFIX` và `DEVELOPMENT
 - Sơ đồ: nối hai nút (⌘K), connector vuông góc tự né nút (spike S4).
 - Nhập dàn ý OPML/Markdown thành cây nút (tiêu đề, danh sách lồng nhau, đoạn văn thành ghi chú).
 - Xuất PNG, PDF, SVG, Markdown, OPML (dàn ý kèm ghi chú).
-- Lưu bằng log op CRDT + snapshot; đồng bộ đã có logic (outbox, push/pull), chờ CloudKit.
+- Lưu bằng log op CRDT + snapshot; đồng bộ iCloud qua CKSyncEngine (container `iCloud.com.trungkien.nodal`).
 
 Việc đang chờ tài khoản/thiết bị: `Docs/Backlog.md`. Tiến độ: `Docs/Phase2-local-core.md`, `Docs/Spikes/`.
 

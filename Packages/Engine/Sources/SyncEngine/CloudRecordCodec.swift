@@ -45,6 +45,4 @@ public enum CloudRecordCodec {
     }
 }
 
-// TODO(S2, cần Development Team + iCloud container): CloudKitSyncServer bọc CKSyncEngine —
-// delegate handleEvent (fetchedRecordZoneChanges → ServerChanges, sentRecordZoneChanges → xác nhận),
-// lưu CKSyncEngine.State.Serialization, CKShare theo zone canvas.
+// CKSyncEngine: xem CloudSync.swift. TODO: CKShare theo zone canvas, CKAsset cho lô > 900 KB.

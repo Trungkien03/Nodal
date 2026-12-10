@@ -1,6 +1,15 @@
-// Cấu hình dùng chung cho mọi target. Sửa 2 dòng dưới trước khi chạy trên máy thật.
-BUNDLE_ID_PREFIX = com.example
-DEVELOPMENT_TEAM =
+// Cấu hình dùng chung cho mọi target.
+// Bundle ID = $(BUNDLE_ID_PREFIX).nodal; container iCloud = iCloud.$(BUNDLE_ID_PREFIX).nodal (không đổi được nữa).
+BUNDLE_ID_PREFIX = com.trungkien
+DEVELOPMENT_TEAM = 7WWD56Z85U
+
+// iCloud (CloudKit) + thông báo đẩy cho CKSyncEngine.
+CODE_SIGN_ENTITLEMENTS[sdk=macosx*] = Config/NodalMac.entitlements
+CODE_SIGN_ENTITLEMENTS[sdk=iphone*] = Config/NodalMobile.entitlements
+INFOPLIST_FILE[sdk=iphone*] = Config/NodalMobile-Info.plist
+INFOPLIST_FILE[sdk=macosx*] = Config/NodalMac-Info.plist
+// SharePlay (cùng sửa canvas) cần thêm capability "Group Activities" trong Xcode (Signing & Capabilities)
+// để profile có entitlement com.apple.developer.group-session; NSSupportsGroupActivities đã có trong Info.plist.
 
 MARKETING_VERSION = 0.1.0
 CURRENT_PROJECT_VERSION = 1

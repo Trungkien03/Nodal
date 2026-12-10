@@ -38,13 +38,8 @@ struct LibrarySidebar: View {
             }
             Section("Thư viện") {
                 ForEach(canvases.filter(\.isPinned) + canvases.filter { !$0.isPinned }) { meta in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Label(meta.title, systemImage: meta.isPinned ? "pin.fill" : "point.3.connected.trianglepath.dotted")
-                        Text("\(meta.nodeCount) nút · \(meta.modifiedAt.formatted(.relative(presentation: .named)))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .tag(RootView.Item.canvas(meta.canvasID))
+                    CanvasRow(meta: meta)
+                        .tag(RootView.Item.canvas(meta.canvasID))
                     .contextMenu {
                         Button("Đổi tên…", systemImage: "pencil") { onRename(meta) }
                         Button(meta.isPinned ? "Bỏ ghim" : "Ghim", systemImage: meta.isPinned ? "pin.slash" : "pin") {
@@ -55,9 +50,6 @@ struct LibrarySidebar: View {
                     }
                 }
             }
-            Section("Phát triển") {
-                Label("Spike S1 · Render", systemImage: "speedometer").tag(RootView.Item.renderBenchmark)
-            }
         }
         .overlay {
             if canvases.isEmpty {
@@ -66,5 +58,44 @@ struct LibrarySidebar: View {
             }
         }
         .navigationTitle("Nodal")
+    }
+}
+
+/// Một dòng canvas: ô biểu tượng gradient theo màu icon app, tên, số đối tượng và thời gian sửa.
+struct CanvasRow: View {
+    let meta: CanvasMeta
+
+    /// Mỗi canvas một cặp màu ổn định (lấy từ bảng màu icon).
+    private var colors: [Color] {
+        let pairs: [(Double, Double, Double, Double, Double, Double)] = [
+            (0.33, 0.56, 1.0, 0.15, 0.2, 0.78),     // xanh trời → chàm
+            (1.0, 0.70, 0.42, 1.0, 0.42, 0.30),     // mơ → san hô
+            (0.18, 0.44, 0.92, 0.15, 0.2, 0.78),    // xanh nhấn → chàm
+            (0.42, 0.78, 0.62, 0.18, 0.55, 0.45),   // bạc hà
+        ]
+        let p = pairs[Int(meta.canvasID.rawValue.uuid.0) % pairs.count]
+        return [Color(red: p.0, green: p.1, blue: p.2), Color(red: p.3, green: p.4, blue: p.5)]
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                .frame(width: 30, height: 30)
+                .overlay {
+                    Image(systemName: meta.isPinned ? "pin.fill" : "point.3.connected.trianglepath.dotted")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                .shadow(color: colors[1].opacity(0.3), radius: 3, y: 1.5)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(meta.title).font(.body.weight(.medium)).lineLimit(1)
+                Text("\(meta.nodeCount) đối tượng · \(meta.modifiedAt.formatted(.relative(presentation: .named)))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.vertical, 3)
     }
 }

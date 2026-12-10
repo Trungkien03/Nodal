@@ -44,5 +44,6 @@ let package = Package(
         .testTarget(name: "LayoutEngineTests", dependencies: ["LayoutEngine", geometry] + core),
         .testTarget(name: "SyncEngineTests", dependencies: ["SyncEngine", "DocumentStore", crdt]),
         .testTarget(name: "RenderEngineTests", dependencies: ["RenderEngine", geometry]),
+        .testTarget(name: "LiveSessionTests", dependencies: ["LiveSession", "DocumentStore", crdt] + core),
     ]
 )

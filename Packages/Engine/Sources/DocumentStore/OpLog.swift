@@ -6,6 +6,11 @@ public struct LogPosition: Sendable, Codable, Comparable, Hashable {
     public var segment: Int
     public var offset: UInt64
 
+    public init(segment: Int, offset: UInt64) {
+        self.segment = segment
+        self.offset = offset
+    }
+
     public static let start = LogPosition(segment: 1, offset: 0)
 
     public static func < (a: LogPosition, b: LogPosition) -> Bool {
@@ -32,7 +37,20 @@ final class OpLog {
     init(directory: URL, replayFrom position: LogPosition, into apply: ([Operation], LogPosition) -> Void) throws {
         self.directory = directory
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let segments = try Self.segmentNumbers(in: directory)
+        end = try Self.read(directory, from: position, repair: true, into: apply)
+    }
+
+    /// Mọi op trong log, theo thứ tự ghi (để gửi cho người mới vào phiên cộng tác).
+    func allOperations() throws -> [Operation] {
+        try sync()
+        var out: [Operation] = []
+        _ = try Self.read(directory, from: .start, repair: false) { ops, _ in out.append(contentsOf: ops) }
+        return out
+    }
+
+    private static func read(_ directory: URL, from position: LogPosition, repair: Bool,
+                             into apply: ([Operation], LogPosition) -> Void) throws -> LogPosition {
+        let segments = try segmentNumbers(in: directory)
         var end = LogPosition(segment: segments.last ?? 1, offset: 0)
         let decoder = JSONDecoder()
 
@@ -50,7 +68,7 @@ final class OpLog {
                 offset = body + length
                 apply(ops, LogPosition(segment: segment, offset: UInt64(offset)))
             }
-            if offset < data.count, segment == segments.last {
+            if repair, offset < data.count, segment == segments.last {
                 // Đuôi hỏng: cắt để lần ghi sau nối vào chỗ hợp lệ.
                 let h = try FileHandle(forWritingTo: url)
                 try h.truncate(atOffset: UInt64(offset))
@@ -58,7 +76,7 @@ final class OpLog {
             }
             end = LogPosition(segment: segment, offset: UInt64(max(offset, 0)))
         }
-        self.end = end
+        return end
     }
 
     /// Ghi một bản ghi; trả về vị trí ngay sau nó.

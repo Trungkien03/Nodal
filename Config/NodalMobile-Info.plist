@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- CKSyncEngine nhận thông báo đẩy im lặng khi thiết bị khác đổi dữ liệu. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
+	<!-- SharePlay: cùng sửa canvas trong cuộc gọi FaceTime. -->
+	<key>NSSupportsGroupActivities</key>
+	<true/>
+</dict>
+</plist>

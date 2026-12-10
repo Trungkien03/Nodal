@@ -22,6 +22,38 @@ public struct Field: RawRepresentable, Hashable, Sendable, Codable {
     /// Hai đầu của connector (`ObjectKind.edge`).
     public static let source = Field(rawValue: "source")
     public static let target = Field(rawValue: "target")
+    /// Màu viền / màu nét dạng 0xRRGGBB.
+    public static let stroke = Field(rawValue: "style.stroke")
+    /// Độ dày viền / nét (đơn vị thế giới).
+    public static let strokeWidth = Field(rawValue: "style.strokeWidth")
+    public static let fontSize = Field(rawValue: "style.fontSize")
+    /// Kiểu đường của connector: "orthogonal" | "straight" | "curved".
+    public static let lineStyle = Field(rawValue: "style.line")
+    /// Connector có mũi tên ở đầu đích không.
+    public static let endArrow = Field(rawValue: "style.endArrow")
+    /// Nét vẽ tay: [x0, y0, x1, y1, …] chuẩn hoá 0…1 theo frame.
+    public static let points = Field(rawValue: "points")
+    /// Connector có mũi tên ở đầu nguồn không.
+    public static let startArrow = Field(rawValue: "style.startArrow")
+    /// Kiểu nét: "solid" | "dashed" | "dotted".
+    public static let dash = Field(rawValue: "style.dash")
+    /// Đầu tự do của connector (không gắn khối): [x, y].
+    public static let sourcePoint = Field(rawValue: "sourcePoint")
+    public static let targetPoint = Field(rawValue: "targetPoint")
+    /// Nhóm: các đối tượng cùng giá trị được chọn và kéo cùng nhau.
+    public static let group = Field(rawValue: "group")
+    /// Khoá: không kéo, đổi kích thước hay xoá được.
+    public static let locked = Field(rawValue: "locked")
+    /// Trang chứa đối tượng (nil = trang đầu).
+    public static let page = Field(rawValue: "page")
+    /// Lớp chứa đối tượng (nil = lớp mặc định của trang).
+    public static let layer = Field(rawValue: "layer")
+    /// Lớp: ẩn / hiện.
+    public static let hidden = Field(rawValue: "hidden")
+    /// Bình luận: tên người viết, thời điểm (giây từ 1970), đã giải quyết.
+    public static let author = Field(rawValue: "author")
+    public static let createdAt = Field(rawValue: "createdAt")
+    public static let resolved = Field(rawValue: "resolved")
 }
 
 public enum FieldValue: Sendable, Codable, Hashable {

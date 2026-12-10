@@ -66,6 +66,16 @@ public final class LibraryStore {
         return meta
     }
 
+    /// Bảo đảm có metadata cho canvas `id` (canvas tạo trên thiết bị khác, tới qua đồng bộ).
+    @discardableResult
+    public func ensureCanvas(_ id: CanvasID, title: String) throws -> CanvasMeta {
+        if let existing = try meta(id) { return existing }
+        let meta = CanvasMeta(id: id, title: title)
+        context.insert(meta)
+        try context.save()
+        return meta
+    }
+
     public func rename(_ meta: CanvasMeta, to title: String) throws {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != meta.title else { return }

@@ -7,6 +7,15 @@ struct GPUUniforms {
     var minStroke: Float
 }
 
+struct GPUGridUniforms {
+    var viewSize: SIMD2<Float>
+    var zoom: Float
+    var spacing: Float
+    var offset: SIMD2<Float>
+    var pad: SIMD2<Float> = .zero
+    var color: SIMD4<Float>
+}
+
 struct GPUShape {
     var center: SIMD2<Float>
     var halfSize: SIMD2<Float>
@@ -23,7 +32,8 @@ struct GPUSegment {
     var b: SIMD2<Float>
     var color: SIMD4<Float>
     var halfWidth: Float
-    var pad0: Float = 0, pad1: Float = 0, pad2: Float = 0
+    /// Nét đứt: độ dài vạch, khoảng hở, quãng đường đã đi tới đầu đoạn (0 = nét liền).
+    var dash: Float = 0, gap: Float = 0, offset: Float = 0
 }
 
 struct GPUGlyph {

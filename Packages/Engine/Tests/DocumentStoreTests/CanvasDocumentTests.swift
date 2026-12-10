@@ -142,4 +142,50 @@ struct CanvasDocumentTests {
             .reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
         #expect(logBytes / (text.count + 3) < 400)
     }
+
+    /// Outbox chia lô tất định: gọi lại (kể cả sau khi mở lại) ra cùng tên; `after` chỉ lấy phần mới.
+    @Test func uploadsAreStableAndIncremental() async throws {
+        let doc = try open()
+        for k in 0 ..< 5 { try await doc.perform(CreateNode(frame: [0, 0, 1, 1], title: "\(k)")) }
+        let all = await doc.uploads(after: nil, maxOperations: 8)
+        #expect(all.count == 3) // mỗi nút 4 op: 8 + 8 + 4
+        #expect(all.map(\.operations.count) == [8, 8, 4])
+        #expect(all.first?.id == (await doc.nextUpload(maxOperations: 8))?.id)
+        try await doc.flush()
+        let reopened = try open()
+        #expect(await reopened.uploads(after: nil, maxOperations: 8).map(\.id) == all.map(\.id))
+
+        try await reopened.perform(CreateNode(frame: [0, 0, 1, 1], title: "mới"))
+        let fresh = await reopened.uploads(after: all.last!.through, maxOperations: 8)
+        #expect(fresh.count == 1 && fresh[0].operations.count == 4)
+    }
+
+    /// Pool: hai người dùng chung một document; người cuối trả thì đóng; mở lại được.
+    @Test func poolSharesAndClosesDocuments() async throws {
+        let root = self.root, canvas = self.canvas, replica = self.replica
+        let opens = Counter()
+        let pool = DocumentPool { id in
+            await opens.increment()
+            return try CanvasDocument(libraryRoot: root, canvas: id, replica: replica)
+        }
+        async let a = pool.checkout(canvas)
+        async let b = pool.checkout(canvas)
+        let (da, db) = try await (a, b)
+        #expect(da === db)
+        #expect(await opens.value == 1)
+        try await da.perform(CreateNode(frame: [0, 0, 1, 1], title: "x"))
+        await pool.release(canvas)
+        #expect(await pool.openCanvases == [canvas])
+        await pool.release(canvas)
+        #expect(await pool.openCanvases.isEmpty)
+
+        let count = try await pool.withDocument(canvas) { await $0.state.liveObjects.count }
+        #expect(count == 1)
+        #expect(await opens.value == 2)
+    }
+}
+
+actor Counter {
+    var value = 0
+    func increment() { value += 1 }
 }

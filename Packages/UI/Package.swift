@@ -31,7 +31,7 @@ let package = Package(
             name: "Features",
             dependencies: [
                 "DesignSystem", "CanvasUI",
-                core("NodalCore"), core("NodalCRDT"),
+                core("NodalCore"), core("NodalCRDT"), core("Geometry"),
                 engine("DocumentStore"), engine("SyncEngine"), engine("LiveSession"),
                 engine("SearchIndex"), engine("Knowledge"), engine("Interop"),
                 engine("Intelligence"),

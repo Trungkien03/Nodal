@@ -1,11 +1,14 @@
 import DesignSystem
 import DocumentStore
+import Geometry
 import NodalCore
 import NodalCRDT
 import SwiftUI
 
-/// Màn hình sửa một canvas thật (có lưu). Nhấp đúp: thêm nút · Tab: thêm nhánh con ·
-/// Delete: xoá · kéo nút: di chuyển · ⌘Z / ⇧⌘Z (menu Edit): hoàn tác / làm lại.
+/// Màn hình sửa một canvas thật (có lưu), tương tác kiểu công cụ vẽ sơ đồ:
+/// thanh công cụ vẽ (chọn, pan, khối, đường nối, chữ, ghi chú, bút) · rê chuột hiện cổng nối, kéo cổng để nối (thả ra chỗ trống tạo
+/// khối mới) · góc để đổi kích thước · kéo chỗ trống: khung chọn · Space/chuột phải + kéo: pan ·
+/// nhấp đúp: sửa chữ tại chỗ · Tab: nhánh con · Delete: xoá · mũi tên: dời · ⌘Z / ⇧⌘Z.
 public struct CanvasEditorView: View {
     @State private var editor: CanvasEditor?
     @State private var titleDraft = ""
@@ -16,11 +19,14 @@ public struct CanvasEditorView: View {
     private let title: String
     private let onOpen: ((CanvasState) -> Void)?
     private let onStateChange: ((CanvasState) -> Void)?
+    private let onEditorReady: ((CanvasEditor) -> Void)?
     @Binding private var reveal: ObjectID?
 
     /// - onOpen: state lúc mở (không phải thay đổi). onStateChange: sau mỗi thay đổi.
     public init(document: CanvasDocument, title: String = "Canvas", reveal: Binding<ObjectID?> = .constant(nil),
-                onOpen: ((CanvasState) -> Void)? = nil, onStateChange: ((CanvasState) -> Void)? = nil) {
+                onOpen: ((CanvasState) -> Void)? = nil, onEditorReady: ((CanvasEditor) -> Void)? = nil,
+                onStateChange: ((CanvasState) -> Void)? = nil) {
+        self.onEditorReady = onEditorReady
         self.document = document
         self.title = title
         self._reveal = reveal
@@ -32,7 +38,37 @@ public struct CanvasEditorView: View {
         Group {
             if let editor {
                 MetalCanvasView(session: editor.session)
-                    .overlay(alignment: .bottom) { inspector(editor) }
+                    .overlay {
+                        if let id = editor.editing { InlineTitleEditor(editor: editor, id: id).id(id) }
+                    }
+                    .overlay {
+                        if editor.isPageEmpty, editor.tool == .select {
+                            EmptyCanvasStarter { editor.apply($0) }
+                        }
+                    }
+                    .animation(.spring(response: 0.4, dampingFraction: 0.85), value: editor.isPageEmpty)
+                    .overlay(alignment: .top) {
+                        DrawingToolbar(editor: editor).padding(.top, Spacing.m)
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        ZoomControl(session: editor.session) { editor.zoomToFit() }.padding(Spacing.m)
+                    }
+                    .overlay(alignment: .bottomLeading) {
+                        PageTabs(editor: editor).padding(Spacing.m)
+                    }
+                    .overlay(alignment: .trailing) {
+                        if editor.showsComments {
+                            CommentsPanel(editor: editor)
+                                .padding(.vertical, 64)
+                                .padding(.trailing, Spacing.m)
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                        }
+                    }
+                    .animation(.spring(response: 0.35, dampingFraction: 0.85), value: editor.showsComments)
+                    .overlay(alignment: .bottom) {
+                        inspector(editor)
+                            .animation(.spring(response: 0.35, dampingFraction: 0.82), value: editor.selection)
+                    }
                     .toolbar { toolbar(editor) }
                     .fileExporter(isPresented: Binding(get: { exporting != nil }, set: { if !$0 { exporting = nil } }),
                                   document: exporting?.file, contentType: exporting?.format.contentType ?? .data,
@@ -52,6 +88,7 @@ public struct CanvasEditorView: View {
             editor?.undoManager = undoManager
             editor?.onStateChange = onStateChange
             if let state = editor?.state { onOpen?(state) }
+            if let editor { onEditorReady?(editor) }
             revealIfNeeded()
         }
         .onChange(of: reveal) { revealIfNeeded() }
@@ -67,7 +104,7 @@ public struct CanvasEditorView: View {
 
     @ViewBuilder
     private func inspector(_ editor: CanvasEditor) -> some View {
-        if editor.selection.count == 1, let id = editor.selection.first {
+        if editor.selection.count == 1, let id = editor.selection.first, editor.state.frame(of: id) != nil {
             VStack(spacing: Spacing.s) {
                 HStack(spacing: Spacing.s) {
                     TextField("Tiêu đề", text: $titleDraft)
@@ -79,10 +116,12 @@ public struct CanvasEditorView: View {
                 .labelStyle(.iconOnly)
                 NoteEditor(editor: editor, object: id)
             }
-            .padding(Spacing.s)
-            .frame(maxWidth: 420)
-            .background(.regularMaterial, in: .rect(cornerRadius: 12))
+            .padding(Spacing.s + 2)
+            .frame(maxWidth: 440)
+            .glassEffect(.regular, in: .rect(cornerRadius: 18))
             .padding(Spacing.m)
+            .padding(.trailing, 150)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
             .onAppear { titleDraft = editor.state.title(of: id) ?? "" }
             .onChange(of: id) { titleDraft = editor.state.title(of: id) ?? "" }
         }
@@ -100,12 +139,28 @@ public struct CanvasEditorView: View {
             Button("Nhập dàn ý…", systemImage: "square.and.arrow.down") { importing = true }
                 .help("Nhập file OPML hoặc Markdown thành cây nút")
             Menu("Xuất", systemImage: "square.and.arrow.up") {
-                ForEach(CanvasExportFormat.allCases) { format in
-                    Button(format.title) {
-                        if let data = editor.export(format, title: title) { exporting = (ExportedFile(data: data), format) }
+                Section("Trang hiện tại") {
+                    ForEach(CanvasExportFormat.allCases) { format in
+                        Button(format.title) {
+                            if let data = editor.export(format, title: title) { exporting = (ExportedFile(data: data), format) }
+                        }
                     }
                 }
+                Section("Vùng chọn") {
+                    ForEach([CanvasExportFormat.png, .pdf, .svg]) { format in
+                        Button(format.title) {
+                            if let data = editor.export(format, title: title, selectionOnly: true) {
+                                exporting = (ExportedFile(data: data), format)
+                            }
+                        }
+                    }
+                }
+                .disabled(editor.selection.isEmpty)
             }
+            Button("Bình luận", systemImage: editor.showsComments ? "text.bubble.fill" : "text.bubble") {
+                editor.showsComments.toggle()
+            }
+            .help("Bảng bình luận")
             Button("Nối", systemImage: "arrow.triangle.turn.up.right.diamond") { editor.connectSelection() }
                 .keyboardShortcut("k", modifiers: [.command])
                 .disabled(!editor.canConnectSelection)

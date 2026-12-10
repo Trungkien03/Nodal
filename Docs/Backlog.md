@@ -4,8 +4,11 @@ Những việc không làm được cho tới khi có thứ ở cột "Cần". C
 
 | Việc | Cần | Ghi chú |
 |---|---|---|
-| Bật capability iCloud/CloudKit, App Groups, Group Activities, Push | Apple Developer Team (`DEVELOPMENT_TEAM` trong `Config/Shared.xcconfig`) | Mở khoá các dòng dưới |
-| `CloudKitSyncServer` (CKSyncEngine) + đo độ trễ 2 thiết bị — đóng spike S2 | Team + iCloud container + 2 thiết bị | Logic đồng bộ đã xong, xem `Docs/Spikes/S2-sync.md` |
+| Bật capability App Groups, Group Activities | Team đã có (`7WWD56Z85U`) | iCloud/CloudKit + Push đã bật |
+| Đóng spike S2: đo độ trễ ≤ 10 s giữa 2 thiết bị | Tài khoản iCloud của Mac dev hết `temporarilyUnavailable` + thiết bị thứ hai (iPhone/iPad đăng ký vào Team) | `CloudSync` (CKSyncEngine) đã xong, xem `Docs/Spikes/S2-sync.md` |
+| Đổi tài khoản iCloud: gửi lại toàn bộ log cho tài khoản mới | Thiết kế: đặt lại con trỏ upload của mọi canvas | Hiện chỉ dừng đồng bộ và bỏ trạng thái engine |
+| Đồng bộ metadata thư viện (tên canvas, ghim) | Zone `Library` | Canvas tới từ máy khác hiện mang tên "Canvas từ iCloud" |
+| Lô > 900 KB qua CKAsset; khởi động không phải mở mọi canvas để xếp hàng outbox | — | Tối ưu khi thư viện lớn |
 | Chia sẻ canvas (CKShare) | Team + iCloud | |
 | Thư viện trong App Group (widget, Share Extension, App Intents đọc được) | Team (App Group ID) | Hiện ở Application Support |
 | Extension: Widget, Quick Look, Thumbnail, Share | Team (App Group) | `Apps/Extensions/README.md` |

@@ -57,10 +57,15 @@ struct ExportedFile: FileDocument {
 }
 
 extension CanvasEditor {
-    /// Xuất ở trạng thái hiện tại, không có tô vùng chọn.
-    public func export(_ format: CanvasExportFormat, title: String) -> Data? {
+    /// Xuất trang đang xem (hoặc chỉ vùng chọn), không có tô vùng chọn.
+    public func export(_ format: CanvasExportFormat, title: String, selectionOnly: Bool = false) -> Data? {
+        var objects = structure.drawable(on: visiblePage)
+        if selectionOnly, !selection.isEmpty {
+            let keep = copySet(for: selection)
+            objects = objects.filter(keep.contains)
+        }
         var clean = SceneBuilder()
-        clean.rebuild(state, selection: [])
+        clean.rebuild(state, objects: objects, selection: [])
         return format.data(list: clean.list, state: state, title: title)
     }
 }

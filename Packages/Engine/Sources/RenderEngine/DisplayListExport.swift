@@ -22,32 +22,52 @@ public enum DisplayListExport {
         if let background {
             out += "<rect x=\"\(n(box.minX))\" y=\"\(n(box.minY))\" width=\"\(n(box.size.width))\" height=\"\(n(box.size.height))\" \(paint("fill", background))/>\n"
         }
-        for c in list.connectors where c.points.count >= 2 {
-            let points = c.points.map { "\(n($0.x)),\(n($0.y))" }.joined(separator: " ")
-            out += "<polyline points=\"\(points)\" fill=\"none\" \(paint("stroke", c.color)) stroke-width=\"\(n(c.width))\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>\n"
-            if c.endArrow, let tri = arrowTriangle(c) {
-                out += "<polygon points=\"\(tri.map { "\(n($0.x)),\(n($0.y))" }.joined(separator: " "))\" \(paint("fill", c.color))/>\n"
+        func connectors(top: Bool) {
+            for c in list.connectors where c.points.count >= 2 && c.onTop == top {
+                let points = PreparedScene.rounded(c).map { "\(n($0.x)),\(n($0.y))" }.joined(separator: " ")
+                let dash = c.dash > 0 ? " stroke-dasharray=\"\(n(c.dash)) \(n(c.gap))\"" : ""
+                out += "<polyline points=\"\(points)\" fill=\"none\" \(paint("stroke", c.color)) stroke-width=\"\(n(c.width))\" stroke-linejoin=\"round\" stroke-linecap=\"round\"\(dash)/>\n"
+                if c.startArrow, let tri = arrowTriangle(ConnectorItem(points: c.points.reversed(), color: c.color, width: c.width)) {
+                    out += "<polygon points=\"\(tri.map { "\(n($0.x)),\(n($0.y))" }.joined(separator: " "))\" \(paint("fill", c.color))/>\n"
+                }
+                if c.endArrow, let tri = arrowTriangle(c) {
+                    out += "<polygon points=\"\(tri.map { "\(n($0.x)),\(n($0.y))" }.joined(separator: " "))\" \(paint("fill", c.color))/>\n"
+                }
             }
         }
-        for s in list.shapes {
+        func shapes(background: Bool) {
+        for s in list.shapes where s.behindConnectors == background {
             let style = "\(paint("fill", s.fill)) \(paint("stroke", s.stroke)) stroke-width=\"\(n(s.strokeWidth))\""
             let f = s.frame
             switch s.kind {
             case .ellipse:
                 out += "<ellipse cx=\"\(n(f.midX))\" cy=\"\(n(f.midY))\" rx=\"\(n(f.size.width / 2))\" ry=\"\(n(f.size.height / 2))\" \(style)/>\n"
-            case .diamond, .arrow:
-                let pts = [Point(f.midX, f.minY), Point(f.maxX, f.midY), Point(f.midX, f.maxY), Point(f.minX, f.midY)]
+            case .diamond, .arrow, .parallelogram:
+                let pts = polygon(s)
                 out += "<polygon points=\"\(pts.map { "\(n($0.x)),\(n($0.y))" }.joined(separator: " "))\" \(style)/>\n"
             case .roundedRect:
                 let r = min(s.cornerRadius, f.size.width / 2, f.size.height / 2)
                 out += "<rect x=\"\(n(f.minX))\" y=\"\(n(f.minY))\" width=\"\(n(f.size.width))\" height=\"\(n(f.size.height))\" rx=\"\(n(r))\" \(style)/>\n"
             }
+            if let icon = s.icon, let png = iconPNG(icon, item: s) {
+                let r = iconRect(s)
+                out += "<image x=\"\(n(r.minX))\" y=\"\(n(r.minY))\" width=\"\(n(r.width))\" height=\"\(n(r.height))\" "
+                    + "href=\"data:image/png;base64,\(png.base64EncodedString())\"/>\n"
+            }
             if let label = s.label, !label.isEmpty {
-                out += "<text x=\"\(n(f.midX))\" y=\"\(n(f.midY))\" text-anchor=\"middle\" dominant-baseline=\"central\" "
-                    + "font-family=\"-apple-system, 'SF Pro Text', 'Helvetica Neue', sans-serif\" font-size=\"\(n(s.fontSize))\" "
-                    + "\(paint("fill", s.textColor))>\(escape(label))</text>\n"
+                for line in labelLines(label, item: s) {
+                    out += "<text x=\"\(n(line.x))\" y=\"\(n(line.baseline))\" "
+                        + "font-family=\"-apple-system, 'SF Pro Text', 'Helvetica Neue', sans-serif\" font-size=\"\(n(s.fontSize))\" "
+                        + (s.bold ? "font-weight=\"600\" " : "")
+                        + "\(paint("fill", s.textColor))>\(escape(line.text))</text>\n"
+                }
             }
         }
+        }
+        shapes(background: true)
+        connectors(top: false)
+        shapes(background: false)
+        connectors(top: true)
         return out + "</svg>\n"
     }
 
@@ -97,26 +117,36 @@ public enum DisplayListExport {
         ctx.setLineJoin(.round)
         ctx.setLineCap(.round)
 
-        for c in list.connectors where c.points.count >= 2 {
-            ctx.setStrokeColor(cg(c.color))
-            ctx.setLineWidth(c.width)
-            ctx.addLines(between: c.points.map { CGPoint(x: $0.x, y: $0.y) })
-            ctx.strokePath()
-            if c.endArrow, let tri = arrowTriangle(c) {
-                ctx.setFillColor(cg(c.color))
-                ctx.addLines(between: tri.map { CGPoint(x: $0.x, y: $0.y) })
-                ctx.closePath()
-                ctx.fillPath()
+        func connectors(top: Bool) {
+            for c in list.connectors where c.points.count >= 2 && c.onTop == top {
+                ctx.setStrokeColor(cg(c.color))
+                ctx.setLineWidth(c.width)
+                ctx.setLineDash(phase: 0, lengths: c.dash > 0 ? [c.dash, c.gap] : [])
+                ctx.addLines(between: PreparedScene.rounded(c).map { CGPoint(x: $0.x, y: $0.y) })
+                ctx.strokePath()
+                ctx.setLineDash(phase: 0, lengths: [])
+                if c.startArrow, let tri = arrowTriangle(ConnectorItem(points: c.points.reversed(), color: c.color, width: c.width)) {
+                    ctx.setFillColor(cg(c.color))
+                    ctx.addLines(between: tri.map { CGPoint(x: $0.x, y: $0.y) })
+                    ctx.closePath()
+                    ctx.fillPath()
+                }
+                if c.endArrow, let tri = arrowTriangle(c) {
+                    ctx.setFillColor(cg(c.color))
+                    ctx.addLines(between: tri.map { CGPoint(x: $0.x, y: $0.y) })
+                    ctx.closePath()
+                    ctx.fillPath()
+                }
             }
         }
-        for s in list.shapes {
+        func shapes(background: Bool) {
+        for s in list.shapes where s.behindConnectors == background {
             let f = CGRect(x: s.frame.minX, y: s.frame.minY, width: s.frame.size.width, height: s.frame.size.height)
             let path: CGPath = switch s.kind {
             case .ellipse: CGPath(ellipseIn: f, transform: nil)
-            case .diamond, .arrow: {
+            case .diamond, .arrow, .parallelogram: {
                 let p = CGMutablePath()
-                p.addLines(between: [CGPoint(x: f.midX, y: f.minY), CGPoint(x: f.maxX, y: f.midY),
-                                     CGPoint(x: f.midX, y: f.maxY), CGPoint(x: f.minX, y: f.midY)])
+                p.addLines(between: polygon(s).map { CGPoint(x: $0.x, y: $0.y) })
                 p.closeSubpath()
                 return p
             }()
@@ -125,35 +155,156 @@ public enum DisplayListExport {
             }
             ctx.addPath(path)
             ctx.setFillColor(cg(s.fill))
-            ctx.fillPath()
+            if s.shadow {
+                ctx.saveGState()
+                // CG lật trục y khi xuất nên offset dương theo hệ đã lật = đi xuống.
+                ctx.setShadow(offset: CGSize(width: 0, height: -3), blur: 10, color: CGColor(srgbRed: 0.05, green: 0.08, blue: 0.2, alpha: 0.18))
+                ctx.fillPath()
+                ctx.restoreGState()
+            } else {
+                ctx.fillPath()
+            }
             if s.strokeWidth > 0 {
                 ctx.addPath(path)
                 ctx.setStrokeColor(cg(s.stroke))
                 ctx.setLineWidth(s.strokeWidth)
                 ctx.strokePath()
             }
-            if let label = s.label, !label.isEmpty { drawLabel(label, in: f, size: s.fontSize, color: s.textColor, ctx: ctx) }
+            if let icon = s.icon { drawIcon(icon, item: s, ctx: ctx) }
+            if let label = s.label, !label.isEmpty { drawLabel(label, item: s, ctx: ctx) }
+        }
+        }
+        shapes(background: true)
+        connectors(top: false)
+        shapes(background: false)
+        connectors(top: true)
+        ctx.restoreGState()
+    }
+
+    private static func drawLabel(_ text: String, item: ShapeItem, ctx: CGContext) {
+        ctx.saveGState()
+        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1) // context đang lật y
+        for line in labelLines(text, item: item) {
+            ctx.textPosition = CGPoint(x: line.x, y: line.baseline)
+            CTLineDraw(line.ctLine, ctx)
         }
         ctx.restoreGState()
     }
 
-    private static func drawLabel(_ text: String, in frame: CGRect, size: Double, color: RGBA, ctx: CGContext) {
-        let font = CTFontCreateUIFontForLanguage(.system, size, "vi" as CFString) ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
-        let attributed = NSAttributedString(string: text, attributes: [
-            NSAttributedString.Key(kCTFontAttributeName as String): font,
-            NSAttributedString.Key(kCTForegroundColorAttributeName as String): cg(color),
-        ])
-        let line = CTLineCreateWithAttributedString(attributed)
-        var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
-        let width = CTLineGetTypographicBounds(line, &ascent, &descent, &leading)
+    private static func drawIcon(_ name: String, item: ShapeItem, ctx: CGContext) {
+        guard let image = SymbolRaster.provider?(name, 64) else { return }
+        let r = iconRect(item)
         ctx.saveGState()
-        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1) // context đang lật y
-        ctx.textPosition = CGPoint(x: frame.midX - width / 2, y: frame.midY + (ascent - descent) / 2)
-        CTLineDraw(line, ctx)
+        // Context đang lật y: lật lại để ảnh không bị ngược.
+        ctx.translateBy(x: 0, y: r.maxY + r.minY)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.clip(to: aspectFit(image, in: r), mask: image)
+        ctx.setFillColor(cg(item.iconColor))
+        ctx.fill(r)
         ctx.restoreGState()
     }
 
+    /// Ô biểu tượng giữa shape (khớp `PreparedScene.appendIcon`), giữ tỉ lệ ảnh.
+    static func iconRect(_ s: ShapeItem) -> CGRect {
+        let side = min(s.frame.size.width, s.frame.size.height) * 0.62 * 0.8
+        let c = s.frame.center
+        return CGRect(x: c.x - side / 2, y: c.y - side / 2, width: side, height: side)
+    }
+
+    private static func iconPNG(_ name: String, item: ShapeItem) -> Data? {
+        let side = 96
+        guard let image = SymbolRaster.provider?(name, 64),
+              let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        let r = CGRect(x: 0, y: 0, width: side, height: side)
+        ctx.clip(to: aspectFit(image, in: r), mask: image)
+        ctx.setFillColor(cg(item.iconColor))
+        ctx.fill(r)
+        guard let out = ctx.makeImage() else { return nil }
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, out, nil)
+        return CGImageDestinationFinalize(dest) ? data as Data : nil
+    }
+
+    private static func aspectFit(_ image: CGImage, in r: CGRect) -> CGRect {
+        let scale = min(r.width / CGFloat(image.width), r.height / CGFloat(image.height))
+        let w = CGFloat(image.width) * scale, h = CGFloat(image.height) * scale
+        return CGRect(x: r.midX - w / 2, y: r.midY - h / 2, width: w, height: h)
+    }
+
+    struct LabelLine {
+        var text: String
+        var ctLine: CTLine
+        /// Lề trái và đường chân chữ, toạ độ thế giới (y hướng xuống).
+        var x: Double
+        var baseline: Double
+    }
+
+    /// Ngắt dòng và căn lề như `PreparedScene.appendLabel` (giữa / trái / dưới khối / tiêu đề vùng chứa).
+    static func labelLines(_ text: String, item: ShapeItem) -> [LabelLine] {
+        let base = CTFontCreateUIFontForLanguage(.system, item.fontSize, "vi" as CFString)
+            ?? CTFontCreateWithName("Helvetica" as CFString, item.fontSize, nil)
+        let font = item.bold ? (CTFontCreateCopyWithSymbolicTraits(base, item.fontSize, nil, .traitBold, .traitBold) ?? base) : base
+        func make(_ s: String) -> CTLine {
+            CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [
+                NSAttributedString.Key(kCTFontAttributeName as String): font,
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): cg(item.textColor),
+            ]))
+        }
+        func width(_ l: CTLine) -> Double { CTLineGetTypographicBounds(l, nil, nil, nil) }
+
+        let f = item.frame
+        let inset = item.textAlign == .left ? 10.0 : 8.0
+        let maxWidth: Double = switch item.textAlign {
+        case .below: max(f.size.width * 1.8, 120)
+        case .center, .left: max(f.size.width - 2 * inset, 10)
+        }
+        var lines: [(String, CTLine)] = []
+        for paragraph in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            var current = ""
+            for word in paragraph.split(separator: " ", omittingEmptySubsequences: false).map(String.init) {
+                let candidate = current.isEmpty ? word : current + " " + word
+                if !current.isEmpty, item.textAlign != .left, width(make(candidate)) > maxWidth {
+                    lines.append((current, make(current)))
+                    current = word
+                } else {
+                    current = candidate
+                }
+            }
+            lines.append((current, make(current)))
+        }
+        let ascent = CTFontGetAscent(font), descent = CTFontGetDescent(font)
+        let lineHeight = (ascent + descent) * 1.25
+        let total = lineHeight * Double(lines.count)
+        var top: Double = switch item.textAlign {
+        case _ where item.labelAtTop: f.minY + 12
+        case .below: f.maxY + 6
+        case .left: f.minY + 8
+        case .center: f.midY - total / 2
+        }
+        var out: [LabelLine] = []
+        for (s, line) in lines {
+            let x: Double = if item.labelAtTop || item.textAlign == .left { f.minX + (item.labelAtTop ? 16 : inset) }
+                            else { f.midX - width(line) / 2 }
+            out.append(LabelLine(text: s, ctLine: line, x: x, baseline: top + (lineHeight - ascent - descent) / 2 + ascent))
+            top += lineHeight
+        }
+        return out
+    }
+
     // MARK: Tiện ích
+
+    /// Đỉnh đa giác của hình thoi / bình hành (khớp SDF trong shader).
+    static func polygon(_ s: ShapeItem) -> [Point] {
+        let f = s.frame
+        if s.kind == .parallelogram {
+            let sk = min(f.size.height / 2 * 0.5, f.size.width / 2 * 0.3) * 2
+            return [Point(f.minX + sk, f.minY), Point(f.maxX, f.minY), Point(f.maxX - sk, f.maxY), Point(f.minX, f.maxY)]
+        }
+        return [Point(f.midX, f.minY), Point(f.maxX, f.midY), Point(f.midX, f.maxY), Point(f.minX, f.midY)]
+    }
 
     static func arrowTriangle(_ c: ConnectorItem) -> [Point]? {
         guard c.points.count >= 2 else { return nil }

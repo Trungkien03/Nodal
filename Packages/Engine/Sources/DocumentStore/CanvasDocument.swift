@@ -24,6 +24,7 @@ public actor CanvasDocument {
     private var opsSinceSnapshot = 0
     private var syncTask: Task<Void, Never>?
     private var observers: [UUID: AsyncStream<CanvasState>.Continuation] = [:]
+    private var localObservers: [UUID: AsyncStream<[Operation]>.Continuation] = [:]
 
     // Đồng bộ: log chính là outbox. Op của replica này nằm sau `uploadCursor` là op chưa được
     // server xác nhận; mở lại sau khi app bị tắt vẫn dựng lại được danh sách này từ log.
@@ -138,6 +139,7 @@ public actor CanvasDocument {
         clock = builder.clock
         state = next
         didChange(tx.operations)
+        if !tx.operations.isEmpty { for c in localObservers.values { c.yield(tx.operations) } }
         return tx
     }
 
@@ -173,8 +175,30 @@ public actor CanvasDocument {
             ops += record.operations
             through = record.end
         }
-        let id = "\(replica)-\(first.end.segment).\(first.end.offset)-\(through.segment).\(through.offset)"
-        return UploadBatch(id: id, operations: ops, through: through)
+        return UploadBatch(id: batchID(first.end, through), operations: ops, through: through)
+    }
+
+    /// Toàn bộ outbox sau vị trí `after` (nil = từ đầu), chia lô như `nextUpload`. Tên lô tất định
+    /// theo vị trí log nên gọi lại sau khi app khởi động lại ra cùng tên. Lô cuối có thể còn lớn
+    /// thêm khi có op mới: người gọi nhớ vị trí đã xếp hàng và lần sau chỉ hỏi phần sau đó.
+    public func uploads(after position: LogPosition?, maxOperations: Int = 400) -> [UploadBatch] {
+        var out: [UploadBatch] = []
+        var ops: [Operation] = [], first: LogPosition?, through = LogPosition.start
+        for record in pending where position.map({ record.end > $0 }) ?? true {
+            if !ops.isEmpty, ops.count + record.operations.count > maxOperations, let f = first {
+                out.append(UploadBatch(id: batchID(f, through), operations: ops, through: through))
+                ops = []; first = nil
+            }
+            if first == nil { first = record.end }
+            ops += record.operations
+            through = record.end
+        }
+        if let f = first { out.append(UploadBatch(id: batchID(f, through), operations: ops, through: through)) }
+        return out
+    }
+
+    private func batchID(_ first: LogPosition, _ through: LogPosition) -> String {
+        "\(replica)-\(first.segment).\(first.offset)-\(through.segment).\(through.offset)"
     }
 
     /// Server đã lưu mọi op tới `through`: bỏ khỏi outbox và ghi con trỏ xuống đĩa.
@@ -219,6 +243,8 @@ public actor CanvasDocument {
         try log.close()
         for continuation in observers.values { continuation.finish() }
         observers.removeAll()
+        for continuation in localObservers.values { continuation.finish() }
+        localObservers.removeAll()
     }
 
     private func scheduleSync() {
@@ -249,6 +275,25 @@ public actor CanvasDocument {
     }
 
     private func removeObserver(_ key: UUID) { observers[key] = nil }
+
+    /// Op do máy này tạo (perform/undo/redo), theo thứ tự, để phát trực tiếp cho người cùng sửa (SharePlay).
+    /// Op nhận qua `receive` không có trong luồng này.
+    public func localOperations() -> AsyncStream<[Operation]> {
+        let (stream, continuation) = AsyncStream.makeStream(of: [Operation].self)
+        let key = UUID()
+        localObservers[key] = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.removeLocalObserver(key) }
+        }
+        return stream
+    }
+
+    private func removeLocalObserver(_ key: UUID) { localObservers[key] = nil }
+
+    /// Toàn bộ lịch sử op (log), để người mới vào phiên dựng lại đúng state.
+    public func allOperations() throws -> [Operation] {
+        try log.allOperations()
+    }
 }
 
 extension Operation {

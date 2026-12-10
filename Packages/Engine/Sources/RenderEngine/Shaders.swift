@@ -10,8 +10,9 @@ enum ShaderSource {
         float2 center; float2 halfSize; float4 fill; float4 stroke;
         float cornerRadius; float strokeWidth; uint kind; float rotation;
     };
-    struct SegmentInstance { float2 a; float2 b; float4 color; float halfWidth; float p0; float p1; float p2; };
+    struct SegmentInstance { float2 a; float2 b; float4 color; float halfWidth; float dash; float gap; float offset; };
     struct GlyphInstance { float2 origin; float2 size; float2 uvMin; float2 uvMax; float4 color; };
+    struct GridUniforms { float2 viewSize; float zoom; float spacing; float2 offset; float2 pad; float4 color; };
 
     // Toạ độ đã tương đối với camera (Float), y hướng xuống.
     static float4 toClip(float2 rel, constant Uniforms& u) {
@@ -55,6 +56,56 @@ enum ShaderSource {
         return -sqrt(d.x) * sign(d.y);
     }
 
+    // Hình bình hành, cạnh trên lệch phải (y hướng xuống). wi: nửa chiều rộng cạnh, sk: độ lệch.
+    static float sdParallelogram(float2 p, float wi, float he, float sk) {
+        p.x = -p.x;
+        float2 e = float2(sk, he);
+        p = (p.y < 0.0) ? -p : p;
+        float2 w = p - e; w.x -= clamp(w.x, -wi, wi);
+        float2 d = float2(dot(w, w), -w.y);
+        float s = p.x * e.y - p.y * e.x;
+        p = (s < 0.0) ? -p : p;
+        float2 v = p - float2(wi, 0.0); v -= e * clamp(dot(v, e) / dot(e, e), -1.0, 1.0);
+        d = min(d, float2(dot(v, v), wi * he - abs(s)));
+        return sqrt(d.x) * sign(-d.y);
+    }
+
+    static float sdShape(uint kind, float2 p, float2 b, float r) {
+        switch (kind) {
+            case 0: return sdRoundBox(p, b, r);
+            case 1: return sdEllipse(p, b);
+            case 2: return sdRhombus(p, b);
+            case 4: {
+                float sk = min(b.y * 0.5, b.x * 0.3);
+                return sdParallelogram(p, b.x - sk, b.y, sk);
+            }
+            default: return sdTriangleIsosceles(float2(p.x, p.y + b.y), float2(b.x, 2.0 * b.y));
+        }
+    }
+
+    // ---- Lưới chấm nền: một quad phủ màn hình ----
+    struct GridOut { float4 position [[position]]; float2 world; };
+
+    vertex GridOut gridVertex(uint vid [[vertex_id]], constant GridUniforms& g [[buffer(0)]]) {
+        float2 c = kCorners[vid];
+        GridOut o;
+        o.position = float4(c.x, -c.y, 0.0, 1.0);
+        o.world = c * g.viewSize * 0.5 / g.zoom + g.offset;
+        return o;
+    }
+
+    fragment float4 gridFragment(GridOut in [[stage_in]], constant GridUniforms& g [[buffer(0)]]) {
+        // Chấm nhỏ mỗi `spacing`, chấm đậm mỗi 5 ô; chấm nhỏ mờ dần khi thu nhỏ.
+        float minorPx = g.spacing * g.zoom;
+        float2 cell = (fract(in.world / g.spacing + 0.5) - 0.5) * minorPx;
+        float2 major = (fract(in.world / (g.spacing * 5.0) + 0.5) - 0.5) * minorPx * 5.0;
+        float minorA = smoothstep(6.0, 14.0, minorPx) * (1.0 - smoothstep(0.6, 1.6, length(cell)));
+        float majorA = smoothstep(2.0, 5.0, minorPx) * (1.0 - smoothstep(0.9, 1.9, length(major)));
+        float a = max(minorA * 0.55, majorA) * g.color.a;
+        if (a < 0.002) discard_fragment();
+        return float4(g.color.rgb * a, a);
+    }
+
     // ---- Shape: instancing + SDF, một draw call cho mọi loại ----
     struct ShapeOut {
         float4 position [[position]];
@@ -71,7 +122,7 @@ enum ShaderSource {
                                 const device ShapeInstance* items [[buffer(0)]],
                                 constant Uniforms& u [[buffer(1)]]) {
         ShapeInstance s = items[iid];
-        float pad = s.strokeWidth * 0.5 + 1.5 / u.zoom;
+        float pad = s.strokeWidth * 0.5 + 1.5 / u.zoom + ((s.kind & 0x100u) ? 14.0 : 0.0);
         float2 local = kCorners[vid] * (s.halfSize + pad);
         float c = cos(s.rotation), sn = sin(s.rotation);
         float2 world = s.center + float2(local.x * c - local.y * sn, local.x * sn + local.y * c);
@@ -84,18 +135,19 @@ enum ShaderSource {
 
     fragment float4 shapeFragment(ShapeOut in [[stage_in]]) {
         float2 p = in.local;
-        float d;
-        switch (in.kind) {
-            case 0: d = sdRoundBox(p, in.halfSize, in.radius); break;
-            case 1: d = sdEllipse(p, in.halfSize); break;
-            case 2: d = sdRhombus(p, in.halfSize); break;
-            default: d = sdTriangleIsosceles(float2(p.x, p.y + in.halfSize.y),
-                                             float2(in.halfSize.x, 2.0 * in.halfSize.y)); break;
-        }
+        uint kind = in.kind & 0xFFu;
+        float d = sdShape(kind, p, in.halfSize, in.radius);
         float4 f = premul(in.fill) * coverage(d);
         float hw = in.strokeWidth * 0.5;
         float4 s = hw > 0.0 ? premul(in.stroke) * coverage(abs(d) - hw) : float4(0.0);
         float4 o = s + f * (1.0 - s.a);
+        if (in.kind & 0x100u) {
+            // Bóng mềm: lệch xuống 3, nhoè ±8 (đơn vị thế giới).
+            float ds = sdShape(kind, p - float2(0.0, 3.0), in.halfSize, in.radius);
+            float sa = 0.13 * max(in.fill.a, in.stroke.a) * (1.0 - smoothstep(-8.0, 8.0, ds));
+            float4 sh = float4(0.05, 0.08, 0.2, 1.0) * sa;
+            o = o + sh * (1.0 - o.a);
+        }
         if (o.a < 0.002) discard_fragment();
         return o;
     }
@@ -108,6 +160,9 @@ enum ShaderSource {
         float2 b [[flat]];
         float halfWidth [[flat]];
         float4 color [[flat]];
+        float dash [[flat]];
+        float gap [[flat]];
+        float offset [[flat]];
     };
 
     vertex SegmentOut segmentVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
@@ -125,6 +180,7 @@ enum ShaderSource {
         SegmentOut o;
         o.position = toClip(world, u);
         o.p = world; o.a = s.a; o.b = s.b; o.halfWidth = hw; o.color = s.color;
+        o.dash = s.dash; o.gap = s.gap; o.offset = s.offset;
         return o;
     }
 
@@ -132,6 +188,14 @@ enum ShaderSource {
         float2 pa = in.p - in.a, ba = in.b - in.a;
         float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-8), 0.0, 1.0);
         float d = length(pa - ba * h) - in.halfWidth;
+        if (in.dash > 0.0) {
+            // Vạch dạng capsule: khoảng cách tới vạch gần nhất trên trục đoạn thẳng.
+            float period = in.dash + in.gap;
+            float along = h * length(ba) + in.offset;
+            float m = fmod(along, period);
+            float outside = max(m - in.dash, 0.0) > 0.0 ? min(m - in.dash, period - m) : 0.0;
+            d = length(float2(length(pa - ba * h), outside)) - in.halfWidth;
+        }
         float4 o = premul(in.color) * coverage(d);
         if (o.a < 0.002) discard_fragment();
         return o;

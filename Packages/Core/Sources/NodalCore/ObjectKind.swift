@@ -8,4 +8,10 @@ public enum ObjectKind: Sendable, Codable, Hashable {
     case text
     case ink
     case image
+    /// Trang của tài liệu nhiều trang.
+    case page
+    /// Lớp trong một trang.
+    case layer
+    /// Bình luận gắn vào đối tượng (`target`), trả lời là bình luận có `parent`.
+    case comment
 }

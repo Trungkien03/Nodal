@@ -9,6 +9,13 @@ import Metal
 /// TODO(S1): chuyển sang MSDF để chữ nét ở mọi mức zoom (TDD §4.3). Bản bitmap này
 /// đủ để đo hiệu năng; phóng to > 200% chữ sẽ hơi mờ.
 @MainActor
+/// Nguồn ảnh SF Symbol cho biểu tượng trong khối. Tầng UI gán lúc khởi động (AppKit/UIKit),
+/// vì Engine không phụ thuộc framework UI. Chưa gán: khối vẫn vẽ, chỉ thiếu biểu tượng.
+public enum SymbolRaster {
+    /// (tên symbol, cỡ pt) → ảnh có kênh alpha.
+    nonisolated(unsafe) public static var provider: (@Sendable (String, Double) -> CGImage?)?
+}
+
 final class GlyphAtlas {
     struct Entry {
         var uvMin: SIMD2<Float>
@@ -41,6 +48,10 @@ final class GlyphAtlas {
     private let dimension = 2048
     private let padding = 2
     private let baseFont: CTFont
+    private let boldFont: CTFont
+    private var icons: [String: Entry?] = [:]
+    /// Cạnh ảnh biểu tượng (SF Symbols) trong atlas, pixel.
+    static let iconRaster = 64
     private var cache: [Key: Entry?] = [:]
     /// Dòng đã xếp, theo nội dung. Nhãn không đổi giữa các lần dựng scene không phải gọi lại Core Text.
     private var lines: [String: Line] = [:]
@@ -56,17 +67,61 @@ final class GlyphAtlas {
         self.texture = texture
         baseFont = CTFontCreateUIFontForLanguage(.system, rasterSize, "vi" as CFString)
             ?? CTFontCreateWithName("Helvetica" as CFString, rasterSize, nil)
+        boldFont = CTFontCreateCopyWithSymbolicTraits(baseFont, rasterSize, nil, .traitBold, .traitBold) ?? baseFont
     }
 
-    func layout(_ text: String) -> Line {
-        if let cached = lines[text] { return cached }
-        let line = shape(text)
+    func layout(_ text: String, bold: Bool = false) -> Line {
+        let key = bold ? "\u{1}" + text : text
+        if let cached = lines[key] { return cached }
+        let line = shape(text, font: bold ? boldFont : baseFont)
         if lines.count >= Self.lineCacheLimit { lines.removeAll(keepingCapacity: true) }
-        lines[text] = line
+        lines[key] = line
         return line
     }
 
-    private func shape(_ text: String) -> Line {
+    /// Ảnh SF Symbol (độ phủ, tô màu khi vẽ) trong atlas; nil nếu không có tên đó.
+    func icon(_ name: String) -> Entry? {
+        if let cached = icons[name] { return cached }
+        let made = rasterizeIcon(name)
+        icons[name] = made
+        return made
+    }
+
+    private func rasterizeIcon(_ name: String) -> Entry? {
+        let side = Self.iconRaster
+        // Tầng UI cung cấp ảnh SF Symbol (Engine không dùng AppKit/UIKit).
+        guard let image = SymbolRaster.provider?(name, Double(side) * 0.7) else { return nil }
+        guard let region = allocate(side + 2 * padding, side + 2 * padding),
+              let rgba = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                   space: CGColorSpaceCreateDeviceRGB(),
+                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let src = rgba.data
+        else { return nil }
+        // Giữ tỉ lệ, căn giữa ô vuông.
+        let scale = min(Double(side) / Double(image.width), Double(side) / Double(image.height))
+        let w = Double(image.width) * scale, h = Double(image.height) * scale
+        rgba.draw(image, in: CGRect(x: (Double(side) - w) / 2, y: (Double(side) - h) / 2, width: w, height: h))
+        let full = side + 2 * padding
+        var alpha = [UInt8](repeating: 0, count: full * full)
+        let bytes = src.bindMemory(to: UInt8.self, capacity: side * side * 4)
+        for y in 0 ..< side { for x in 0 ..< side { alpha[(y + padding) * full + x + padding] = bytes[(y * side + x) * 4 + 3] } }
+        texture.replace(region: MTLRegionMake2D(region.x, region.y, full, full), mipmapLevel: 0,
+                        withBytes: alpha, bytesPerRow: full)
+        let dim = Float(dimension)
+        return Entry(uvMin: SIMD2(Float(region.x), Float(region.y)) / dim,
+                     uvMax: SIMD2(Float(region.x + full), Float(region.y + full)) / dim,
+                     size: SIMD2(Float(full), Float(full)), bearing: .zero)
+    }
+
+    /// Chỗ trống w×h trên kệ hiện tại của atlas.
+    private func allocate(_ w: Int, _ h: Int) -> (x: Int, y: Int)? {
+        if shelfX + w > dimension { shelfX = 0; shelfY += shelfHeight; shelfHeight = 0 }
+        guard shelfY + h <= dimension else { isFull = true; return nil }
+        defer { shelfX += w; shelfHeight = max(shelfHeight, h) }
+        return (shelfX, shelfY)
+    }
+
+    private func shape(_ text: String, font baseFont: CTFont) -> Line {
         let attributed = NSAttributedString(
             string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): baseFont])
         let line = CTLineCreateWithAttributedString(attributed)
@@ -107,8 +162,8 @@ final class GlyphAtlas {
 
         let w = Int(bounds.width.rounded(.up)) + 2 * padding
         let h = Int(bounds.height.rounded(.up)) + 2 * padding
-        if shelfX + w > dimension { shelfX = 0; shelfY += shelfHeight; shelfHeight = 0 }
-        guard shelfY + h <= dimension else { isFull = true; return nil }
+        guard let region = allocate(w, h) else { return nil }
+        let (shelfX, shelfY) = region
 
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceGray(),
@@ -131,8 +186,6 @@ final class GlyphAtlas {
             uvMax: SIMD2(Float(shelfX + w), Float(shelfY + h)) / dim,
             size: SIMD2(Float(w), Float(h)),
             bearing: SIMD2(Float(bounds.minX) - Float(padding), Float(bounds.minY) - Float(padding)))
-        shelfX += w
-        shelfHeight = max(shelfHeight, h)
         return entry
     }
 }
