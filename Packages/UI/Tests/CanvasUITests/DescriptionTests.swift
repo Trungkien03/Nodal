@@ -78,6 +78,16 @@ struct DescriptionTests {
         for id in described { #expect(!MarkdownParser.parse(state.text(.body, of: id)).isEmpty) }
     }
 
+    @Test func flutterRoadmapTemplateCoversEveryPhaseAndChecklist() {
+        let state = CanvasTemplate(kind: .flutterRoadmap).previewState()
+        let titles = state.liveObjects.compactMap { state.title(of: $0) }
+        for phase in 1 ... 6 { #expect(titles.contains { $0.hasPrefix("Phase \(phase) ·") }) }
+        let checklist = try? #require(state.liveObjects.first { state.title(of: $0)?.hasPrefix("Flutter competency") == true })
+        #expect(checklist.map { MarkdownParser.taskProgress(state.text(.body, of: $0)) } ?? (0, 0) == (0, 17))
+        let described = state.liveObjects.filter { !state.text(.body, of: $0).isEmpty }
+        #expect(described.count >= 20)
+    }
+
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
     func badgeOpensDrawerAndTaskToggleEditsDescription() async throws {
         let doc = try CanvasDocument(libraryRoot: root, canvas: CanvasID(), replica: ReplicaID())

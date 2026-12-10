@@ -13,7 +13,7 @@ public struct CanvasTemplate: Identifiable, Hashable, Sendable {
         case crc, useCase, sequence, stateMachine, mvc
         case observer, mediator, composite, factoryMethod, adapter, decorator
         case componentDeployment, packages, fourPlusOne
-        case iosStaffRoadmap
+        case iosStaffRoadmap, flutterRoadmap
     }
 
     public let kind: Kind
@@ -52,6 +52,7 @@ public struct CanvasTemplate: Identifiable, Hashable, Sendable {
         case .packages: "Biểu đồ gói"
         case .fourPlusOne: "Mô hình 4+1 View (Kruchten)"
         case .iosStaffRoadmap: "Lộ trình iOS → Staff Engineer"
+        case .flutterRoadmap: "Lộ trình React Native → Flutter"
         }
     }
 
@@ -75,6 +76,7 @@ public struct CanvasTemplate: Identifiable, Hashable, Sendable {
         case .stateMachine: "Trạng thái, entry/exit, chuyển trạng thái"
         case .mvc: "Model · View · Controller và Observer"
         case .iosStaffRoadmap: "12 tháng · kiến trúc & system design · mô tả Markdown"
+        case .flutterRoadmap: "16 tuần · Dart, rendering, native, production · mô tả Markdown"
         case .observer: "Subject thông báo cho các Observer"
         case .mediator: "Trung gian điều phối các Colleague"
         case .composite: "Cây Leaf / Composite dùng chung giao diện"
@@ -116,6 +118,7 @@ public struct CanvasTemplate: Identifiable, Hashable, Sendable {
         case .packages: "folder"
         case .fourPlusOne: "square.grid.2x2"
         case .iosStaffRoadmap: "map"
+        case .flutterRoadmap: "arrow.triangle.branch"
         }
     }
 
@@ -127,7 +130,7 @@ public struct CanvasTemplate: Identifiable, Hashable, Sendable {
         case .observer, .mediator, .composite, .factoryMethod, .adapter, .decorator: "Mẫu thiết kế (GoF)"
         case .componentDeployment, .packages, .fourPlusOne, .cloudArchitecture, .network: "Kiến trúc phần mềm"
         case .erd, .bpmn: "Dữ liệu & quy trình"
-        case .iosStaffRoadmap: "Lộ trình & kế hoạch"
+        case .iosStaffRoadmap, .flutterRoadmap: "Lộ trình & kế hoạch"
         }
     }
 
@@ -164,6 +167,9 @@ public struct CanvasTemplate: Identifiable, Hashable, Sendable {
 
         case .iosStaffRoadmap:
             t.iosStaffRoadmap()
+
+        case .flutterRoadmap:
+            t.flutterRoadmap()
 
         case .flowchart:
             let start = t.node(.terminator, "Bắt đầu", at: Point(0, -300))
