@@ -260,3 +260,27 @@ struct AddComment: Command {
         if let page { b.set(id, .page, .object(page)) }
     }
 }
+
+// MARK: Cạnh cây → connector
+
+/// Biến cạnh cây (cha → con) thành connector thật để chọn, đổi kiểu, gắn nhãn như mọi connector khác.
+/// Giữ nguyên quan hệ cha–con (sắp xếp cây vẫn chạy); giao diện giống cạnh cây cũ.
+struct LinkTree: Command {
+    var parent: ObjectID
+    var child: ObjectID
+    var edge = ObjectID()
+    var name: String { "Chọn nhánh" }
+
+    func makeOperations(on state: CanvasState, into b: inout OperationBuilder) throws {
+        guard state.isLive(parent), state.isLive(child) else { throw NodalError.objectNotFound(child) }
+        let last = state.liveObjects.last.map(state.orderKey(of:))
+        b.create(edge, .edge)
+        b.set(edge, .source, .object(parent))
+        b.set(edge, .target, .object(child))
+        b.set(edge, .lineStyle, .string("orthogonal"))
+        b.set(edge, .endMarker, .string("none"))
+        b.set(edge, .stroke, .int(0x9DB4E8))
+        b.set(edge, .strokeWidth, .double(2))
+        b.set(edge, .orderKey, .string(FractionalIndex.between(last, nil, jitter: b.replica.jitter)))
+    }
+}

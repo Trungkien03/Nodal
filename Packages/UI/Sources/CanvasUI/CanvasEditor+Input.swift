@@ -15,6 +15,8 @@ extension CanvasEditor {
         case badge(ObjectID)
         case node(ObjectID)
         case edge(ObjectID)
+        /// Cạnh cây cha → con (chưa là connector thật).
+        case treeLink(parent: ObjectID, child: ObjectID)
     }
 
     func hit(_ p: Point) -> Hit? {
@@ -38,6 +40,7 @@ extension CanvasEditor {
             return scene.isEdge(id) ? .edge(id) : .node(id)
         }
         if let id = scene.edge(near: p, tolerance: 6 * px) { return .edge(id) }
+        if let link = scene.treeLink(near: p, tolerance: 6 * px) { return .treeLink(parent: link.parent, child: link.child) }
         return nil
     }
 
@@ -84,6 +87,8 @@ extension CanvasEditor {
     @discardableResult
     public func pointerDown(at p: Point, clickCount: Int, extend: Bool) -> Bool {
         commitEditing()
+        optionsMenu = nil
+        clickToEdit = nil
         guides = []
         switch tool {
         case .select: break
@@ -147,17 +152,26 @@ extension CanvasEditor {
         case let .node(id)?:
             if clickCount >= 2 {
                 selection = [id]
-                beginEditing(id)
+                beginEditing(id, body: editsBody(id, at: p))
                 return true
             }
+            // Nhấp lần nữa vào hình đang chọn (không kéo) = sửa chữ ngay trên hình.
+            if !extend, selection == [id] { clickToEdit = id }
             select(hit: id, extend: extend, at: p)
             return true
+        case let .treeLink(parent, child)?:
+            // Cạnh cây thành connector thật rồi chọn nó: chọn, đổi kiểu, gắn nhãn, xoá như mọi connector.
+            let link = LinkTree(parent: parent, child: child)
+            selection = [link.edge]
+            run(link)
+            return false
         case let .edge(id)?:
             if clickCount >= 2 {
                 selection = [id]
                 beginEditing(id)
                 return true
             }
+            if !extend, selection == [id] { clickToEdit = id }
             select(hit: id, extend: extend, at: p)
             return true
         case nil:
@@ -250,7 +264,17 @@ extension CanvasEditor {
             if let ink = CreateInk(points: points, color: penColor, width: penWidth) { run(ink) }
             updateOverlay()
         case let .move(ids, _, offset):
-            guard offset != .zero else { gesture = nil; redraw(); return }
+            guard offset != .zero else {
+                gesture = nil
+                if let id = clickToEdit, ids.contains(id) {
+                    clickToEdit = nil
+                    beginEditing(id, body: editsBody(id, at: p))
+                    return
+                }
+                redraw()
+                return
+            }
+            clickToEdit = nil
             var frames: [ObjectID: SIMD4<Double>] = [:]
             var shifted: [ObjectID: (source: Point?, target: Point?)] = [:]
             for id in ids {
@@ -366,7 +390,7 @@ extension CanvasEditor {
         case .edgeEnd?: cursor = .crosshair
         case .badge?: cursor = .pointingHand
         case let .node(id)?: cursor = structure.isLocked(id) ? .arrow : .move; node = structure.isLocked(id) ? nil : id
-        case .edge?: cursor = .pointingHand
+        case .edge?, .treeLink?: cursor = .pointingHand
         case nil:
             cursor = .arrow
             // Giữ cổng nối khi chuột vừa ra khỏi mép nút (để kịp với tới cổng).
@@ -404,7 +428,7 @@ extension CanvasEditor {
         case .enter:
             if selection.count == 1, let id = selection.first, scene.frame(of: id) != nil || scene.isEdge(id) { beginEditing(id) }
         case let .character(c):
-            switch c {
+            switch Character(c.lowercased()) {
             case "v": tool = .select
             case "h": tool = .hand
             case "r": tool = .shape(lastStencil)

@@ -7,11 +7,10 @@ import SwiftUI
 
 /// Màn hình sửa một canvas thật (có lưu), tương tác kiểu công cụ vẽ sơ đồ:
 /// thanh công cụ vẽ (chọn, pan, khối, đường nối, chữ, ghi chú, bút) · rê chuột hiện cổng nối, kéo cổng để nối (thả ra chỗ trống tạo
-/// khối mới) · góc để đổi kích thước · kéo chỗ trống: khung chọn · Space/chuột phải + kéo: pan ·
-/// nhấp đúp: sửa chữ tại chỗ · Tab: nhánh con · Delete: xoá · mũi tên: dời · ⌘Z / ⇧⌘Z.
+/// khối mới) · góc để đổi kích thước · kéo chỗ trống: khung chọn · Space/chuột phải + kéo: pan · chuột phải / nút "…": tuỳ chọn ·
+/// nhấp đúp, Enter hoặc nhấp lại hình đang chọn: sửa chữ ngay trên hình · Tab: hình nối tiếp · Delete: xoá · ⌘Z / ⇧⌘Z.
 public struct CanvasEditorView: View {
     @State private var editor: CanvasEditor?
-    @State private var titleDraft = ""
     @Environment(\.undoManager) private var undoManager
     @State private var exporting: (file: ExportedFile, format: CanvasExportFormat)?
     @State private var importing = false
@@ -39,7 +38,24 @@ public struct CanvasEditorView: View {
             if let editor {
                 MetalCanvasView(session: editor.session)
                     .overlay {
-                        if let id = editor.editing { InlineTitleEditor(editor: editor, id: id).id(id) }
+                        if let id = editor.editing {
+                            InlineTitleEditor(editor: editor, id: id).id("\(id.rawValue)-\(editor.editingBody)")
+                        }
+                    }
+                    .overlay { SelectionOptionsButton(editor: editor) }
+                    .overlay {
+                        if let menu = editor.optionsMenu {
+                            Color.clear
+                                .frame(width: 1, height: 1)
+                                .popover(isPresented: Binding(get: { editor.optionsMenu?.serial == menu.serial },
+                                                              set: { if !$0, editor.optionsMenu?.serial == menu.serial { editor.optionsMenu = nil } }),
+                                         attachmentAnchor: .point(.center), arrowEdge: .trailing) {
+                                    CanvasOptionsMenu(editor: editor, request: menu)
+                                        .presentationCompactAdaptation(.popover)
+                                }
+                                .position(x: menu.point.x, y: menu.point.y)
+                                .id(menu.serial)
+                        }
                     }
                     .overlay {
                         if editor.isPageEmpty, editor.tool == .select {
@@ -70,7 +86,7 @@ public struct CanvasEditorView: View {
                     .animation(.spring(response: 0.35, dampingFraction: 0.85), value: editor.showsComments)
                     .overlay(alignment: .bottom) {
                         inspector(editor)
-                            .animation(.spring(response: 0.35, dampingFraction: 0.82), value: editor.selection)
+                            .animation(.spring(response: 0.35, dampingFraction: 0.82), value: editor.notePanel)
                     }
                     .toolbar { toolbar(editor) }
                     .fileExporter(isPresented: Binding(get: { exporting != nil }, set: { if !$0 { exporting = nil } }),
@@ -101,22 +117,24 @@ public struct CanvasEditorView: View {
     private func revealIfNeeded() {
         guard let id = reveal, let editor else { return }
         editor.reveal(id)
-        titleDraft = editor.state.title(of: id) ?? ""
         reveal = nil
     }
 
+    /// Ghi chú chi tiết của một khối (mở từ menu tuỳ chọn). Chữ trên hình sửa ngay trên hình.
     @ViewBuilder
     private func inspector(_ editor: CanvasEditor) -> some View {
-        if editor.selection.count == 1, let id = editor.selection.first, editor.state.frame(of: id) != nil {
-            VStack(spacing: Spacing.s) {
-                HStack(spacing: Spacing.s) {
-                    TextField("Tiêu đề", text: $titleDraft)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit { editor.rename(id, to: titleDraft) }
-                    Button("Thêm nhánh con", systemImage: "arrow.turn.down.right") { editor.addChildToSelection() }
-                    Button("Xoá", systemImage: "trash", role: .destructive) { editor.deleteSelection() }
+        if let id = editor.notePanel, editor.state.isLive(id) {
+            VStack(alignment: .leading, spacing: Spacing.s) {
+                HStack {
+                    Label(editor.state.title(of: id).flatMap { $0.isEmpty ? nil : $0 } ?? "Ghi chú", systemImage: "note.text")
+                        .font(.headline)
+                        .lineLimit(1)
+                    Spacer()
+                    Button("Đóng", systemImage: "xmark") { editor.notePanel = nil }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .keyboardShortcut(.cancelAction)
                 }
-                .labelStyle(.iconOnly)
                 NoteEditor(editor: editor, object: id)
             }
             .padding(Spacing.s + 2)
@@ -125,8 +143,6 @@ public struct CanvasEditorView: View {
             .padding(Spacing.m)
             .padding(.trailing, 150)
             .transition(.move(edge: .bottom).combined(with: .opacity))
-            .onAppear { titleDraft = editor.state.title(of: id) ?? "" }
-            .onChange(of: id) { titleDraft = editor.state.title(of: id) ?? "" }
         }
     }
 

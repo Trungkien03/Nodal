@@ -184,4 +184,6 @@ public protocol CanvasInputHandler: AnyObject {
     /// Chuột rê (không nhấn); nil = ra khỏi canvas. Trả về con trỏ nên hiện.
     func pointerMoved(to point: Point?) -> CanvasCursor
     func key(_ key: CanvasKey)
+    /// Chuột phải (không kéo): mở menu tuỳ chọn.
+    func secondaryClick(at point: Point)
 }

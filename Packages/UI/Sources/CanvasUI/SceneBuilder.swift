@@ -96,7 +96,8 @@ struct SceneBuilder {
     // MARK: Dựng
 
     /// - objects: đối tượng của trang đang xem, theo z-order (đã lọc lớp ẩn).
-    mutating func rebuild(_ state: CanvasState, objects: [ObjectID]? = nil, selection: Set<ObjectID>, editing: ObjectID? = nil) {
+    mutating func rebuild(_ state: CanvasState, objects: [ObjectID]? = nil, selection: Set<ObjectID>, editing: ObjectID? = nil,
+                          editingBody: Bool = false) {
         let objects = objects ?? state.liveObjects
         var shapes: [ShapeItem] = []
         owners = []; ids = []; index = [:]; decor = [:]; info = [:]
@@ -125,7 +126,7 @@ struct SceneBuilder {
             let fill = Self.color(.fill, of: id, in: state) ?? style.fill
             let stroke = Self.color(.stroke, of: id, in: state).map { RGBA(hex: $0) } ?? style.stroke
             let fontSize = Self.number(.fontSize, of: id, in: state) ?? style.fontSize
-            let title = id == editing ? nil : state.title(of: id)
+            let title = id == editing && !editingBody ? nil : state.title(of: id)
             let text = TextLook(of: id, in: state, style: style, fill: fill)
             let radius = Self.number(.cornerRadius, of: id, in: state) ?? style.cornerRadius
             var item = ShapeItem(
@@ -144,7 +145,8 @@ struct SceneBuilder {
             item.iconColor = RGBA(hex: style.iconColor)
             shapes.append(item)
             let node = NodeInfo(style: style, stencil: stencil, title: title,
-                                body: style.table != nil || style.headerLabel ? state.text(.body, of: id) : "", stroke: stroke,
+                                body: (style.table != nil || style.headerLabel) && !(id == editing && editingBody)
+                                    ? state.text(.body, of: id) : "", stroke: stroke,
                                 fontSize: fontSize, text: text, fill: fill)
             let extra = Decorations.make(style, stencil: stencil, frame: frame, title: node.title, body: node.body,
                                          stroke: stroke, fontSize: fontSize, text: text, fill: fill)
@@ -160,8 +162,16 @@ struct SceneBuilder {
         edges = []; edgesByObject = [:]; edgeIndex = [:]; labelIndex = [:]
         var connectors: [ConnectorItem] = []
         let parents = state.effectiveParents()
+        // Cặp nút đã có connector thật: không vẽ thêm cạnh cây (tránh hai đường giữa cùng hai nút).
+        var linked = Set<[ObjectID]>()
+        for id in objects where state.kind(of: id) == .edge {
+            if case let .object(a?)? = state.value(.source, of: id), case let .object(b?)? = state.value(.target, of: id) {
+                linked.insert([a, b]); linked.insert([b, a])
+            }
+        }
         for child in ids {
-            guard let parent = parents[child], let p = index[parent], let c = index[child] else { continue }
+            guard let parent = parents[child], let p = index[parent], let c = index[child], !linked.contains([parent, child])
+            else { continue }
             add(EdgeRec(from: .node(parent), to: .node(child), tree: true, edge: nil, look: EdgeLook()), at: connectors.count)
             connectors.append(Self.treeConnector(from: shapes[p].frame, to: shapes[c].frame))
         }
@@ -343,6 +353,20 @@ struct SceneBuilder {
             guard let id = e.edge, let b = Rect.bounding(list.connectors[c].points) else { return nil }
             return (id, b)
         }
+    }
+
+    /// Cạnh cây (cha → con, chưa thành connector thật) gần `p` nhất.
+    func treeLink(near p: Point, tolerance: Double) -> (parent: ObjectID, child: ObjectID)? {
+        var best: (parent: ObjectID, child: ObjectID, d: Double)?
+        for (i, e) in edges.enumerated() where e.tree {
+            guard case let .node(a) = e.from, case let .node(b) = e.to else { continue }
+            let pts = list.connectors[i].points
+            for (u, v) in zip(pts, pts.dropFirst()) {
+                let d = Self.distance(p, u, v)
+                if d <= tolerance, d < (best?.d ?? .infinity) { best = (a, b, d) }
+            }
+        }
+        return best.map { ($0.parent, $0.child) }
     }
 
     /// Connector của sơ đồ gần `p` nhất trong phạm vi `tolerance` (đơn vị thế giới).

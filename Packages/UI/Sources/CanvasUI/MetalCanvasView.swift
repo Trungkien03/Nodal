@@ -107,6 +107,7 @@ final class CanvasMTKView: MTKView {
     /// Đang pan bằng Space + kéo, chuột phải hoặc chuột giữa.
     private var panning = false
     private var spaceDown = false
+    private var rightDragged = false
     private var tracking: NSTrackingArea?
 
     private func worldPoint(_ event: NSEvent) -> Point? {
@@ -183,9 +184,18 @@ final class CanvasMTKView: MTKView {
         hover(event)
     }
 
-    override func rightMouseDown(with event: NSEvent) { NSCursor.closedHand.set() }
-    override func rightMouseDragged(with event: NSEvent) { coordinator?.session.pan(byView: Point(event.deltaX, event.deltaY)) }
-    override func rightMouseUp(with event: NSEvent) { hover(event) }
+    // Chuột phải: nhấp = menu tuỳ chọn; kéo = pan.
+    override func rightMouseDown(with event: NSEvent) { rightDragged = false }
+    override func rightMouseDragged(with event: NSEvent) {
+        if !rightDragged { NSCursor.closedHand.set() }
+        rightDragged = true
+        coordinator?.session.pan(byView: Point(event.deltaX, event.deltaY))
+    }
+    override func rightMouseUp(with event: NSEvent) {
+        if !rightDragged, let p = worldPoint(event) { coordinator?.session.input?.secondaryClick(at: p) }
+        rightDragged = false
+        hover(event)
+    }
     override func otherMouseDragged(with event: NSEvent) { coordinator?.session.pan(byView: Point(event.deltaX, event.deltaY)) }
 
     override func keyDown(with event: NSEvent) {

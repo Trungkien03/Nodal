@@ -29,6 +29,17 @@ public final class CanvasEditor: CanvasInputHandler {
     public internal(set) var cameraTick = 0
     /// Chữ đang gõ trong ô sửa tại chỗ.
     @ObservationIgnored public var editingDraft: String?
+    /// Đang sửa phần thân (không phải tiêu đề) của `editing`.
+    public internal(set) var editingBody = false
+    /// Chữ thay nội dung cũ khi bắt đầu sửa bằng cách gõ phím.
+    @ObservationIgnored public internal(set) var editingSeed: String?
+    /// Menu tuỳ chọn đang mở (chuột phải, hoặc nút "…" cạnh vùng chọn).
+    public var optionsMenu: OptionsMenuRequest?
+    /// Vị trí nút "…" (toạ độ view) cạnh vùng chọn; nil khi không có gì để hiện.
+    public internal(set) var optionsAnchor: CGPoint?
+    /// Khối đang mở bảng ghi chú chi tiết.
+    public var notePanel: ObjectID?
+    @ObservationIgnored var clickToEdit: ObjectID?
 
     /// Trang đang xem (nil = trang đầu / trang ngầm định).
     public internal(set) var currentPage: ObjectID?
@@ -146,8 +157,10 @@ public final class CanvasEditor: CanvasInputHandler {
             session.initialFit = bounds
         }
         session.onCameraChange = { [weak self] in
-            guard let self, editing != nil else { return }
-            cameraTick &+= 1
+            guard let self else { return }
+            if editing != nil { cameraTick &+= 1 }
+            updateOptionsAnchor()
+            optionsMenu = nil
         }
         session.onZoomChange = { [weak self] in
             guard let self else { return }
@@ -189,7 +202,8 @@ public final class CanvasEditor: CanvasInputHandler {
 
     /// Dựng lại từ state (state, vùng chọn, trang hoặc nút đang sửa đổi).
     func rebuild() {
-        scene.rebuild(state, objects: structure.drawable(on: currentPage), selection: selection, editing: editing)
+        scene.rebuild(state, objects: structure.drawable(on: currentPage), selection: selection, editing: editing,
+                      editingBody: editingBody)
         redraw()
     }
 
@@ -328,27 +342,51 @@ public final class CanvasEditor: CanvasInputHandler {
 
     // MARK: Sửa tại chỗ
 
-    public func beginEditing(_ id: ObjectID) {
+    /// Sửa chữ ngay trên hình. `body`: sửa phần thân (thuộc tính/phương thức của lớp, hành động của trạng thái…)
+    /// thay vì tiêu đề. `seed`: chữ thay cho nội dung cũ (gõ phím khi đang chọn hình).
+    public func beginEditing(_ id: ObjectID, body: Bool = false, seed: String? = nil) {
         guard !structure.isLocked(id) else { return }
+        optionsMenu = nil
+        editingBody = body && hasBody(id)
+        editingSeed = seed
         editing = id
         rebuild()
     }
 
-    /// Kết thúc sửa; `title` nil = huỷ.
-    public func endEditing(_ title: String?) {
+    /// Kết thúc sửa; `text` nil = huỷ.
+    public func endEditing(_ text: String?) {
         guard let id = editing else { return }
+        let body = editingBody
         editing = nil
         editingDraft = nil
-        if let title { rename(id, to: title) }
+        editingSeed = nil
+        editingBody = false
+        if let text { save(text, of: id, body: body) }
         rebuild()
     }
 
     /// Lưu chữ đang gõ trong ô sửa tại chỗ (khi người dùng nhấp ra ngoài).
     func commitEditing() {
         guard let id = editing else { return }
+        let body = editingBody
         editing = nil
-        if let draft = editingDraft { rename(id, to: draft) }
+        editingBody = false
+        editingSeed = nil
+        if let draft = editingDraft { save(draft, of: id, body: body) }
         editingDraft = nil
+    }
+
+    private func save(_ text: String, of id: ObjectID, body: Bool) {
+        guard body else { return rename(id, to: text) }
+        let old = state.text(.body, of: id)
+        guard old != text else { return }
+        var commands: [any Command] = [EditText(id, field: .body, from: old, to: text)]
+        // Thân dài hơn khung: nới chiều cao để hiện đủ mọi dòng.
+        if let stencil = Stencil(state.kind(of: id)), let f = state.frame(of: id),
+           let fit = Decorations.fittedHeight(stencil, title: state.title(of: id) ?? "", body: text), fit > f.w {
+            commands.append(SetFrames([id: [f.x, f.y, f.z, fit]]))
+        }
+        run(Batch(commands: commands, name: "Sửa nội dung"))
     }
 
     /// Khung của nút (hoặc nhãn connector) trong toạ độ view (point), để đặt ô nhập lên trên.
@@ -522,12 +560,31 @@ public final class CanvasEditor: CanvasInputHandler {
     /// Thêm nút con cho nút đang chọn (xếp dưới cùng các con hiện có) rồi sắp xếp lại cây.
     public func addChildToSelection() {
         guard selection.count == 1, let parent = selection.first, let f = state.frame(of: parent) else { return }
+        if case .shape? = state.kind(of: parent) {
+            addConnectedShape(from: parent)
+            return
+        }
         let siblings = state.children(of: parent).compactMap(state.frame(of:))
         let y = siblings.map { $0.y + $0.w }.max().map { $0 + 20 } ?? f.y
         let node = CreateNode(frame: [f.x + f.z + 80, y, Self.nodeSize.width, Self.nodeSize.height],
                               title: "Nhánh mới", parent: parent)
         selection = [node.id]
         run(AddChildArranged(node: node))
+    }
+
+    /// Khối sơ đồ: thêm khối cùng loại bên phải, nối bằng connector (không tạo quan hệ cha–con của sơ đồ tư duy).
+    public func addConnectedShape(from source: ObjectID) {
+        guard let kind = state.kind(of: source), let f = scene.frame(of: source) else { return }
+        let size = Stencil(kind)?.size ?? Self.nodeSize
+        var r = Rect(x: f.maxX + 80, y: f.midY - size.height / 2, width: size.width, height: size.height)
+        for _ in 0 ..< 20 where scene.nodes.contains(where: { $0.frame.insetBy(dx: -10, dy: -10).intersects(r) }) {
+            r.origin.y += size.height + 30
+        }
+        let node = CreateNode(kind: kind, frame: [r.minX, r.minY, r.size.width, r.size.height],
+                              title: Stencil(kind)?.defaultTitle ?? "Ý tưởng mới")
+        selection = [node.id]
+        appear(node.id)
+        run(CreateConnectedNode(node: node, source: source))
     }
 
     /// Sắp xếp cây chứa nút đang chọn (hoặc mọi cây nếu không chọn gì).
@@ -559,7 +616,16 @@ public final class CanvasEditor: CanvasInputHandler {
     public func deleteSelection() {
         let ids = selection.filter { !structure.isLocked($0) }
         guard !ids.isEmpty else { return }
-        run(DeleteObjects(ids))
+        // Xoá connector cha → con thì gỡ luôn quan hệ cha–con, để cạnh cây không hiện lại.
+        var commands: [any Command] = [DeleteObjects(ids)]
+        for id in ids where state.kind(of: id) == .edge {
+            guard let ends = state.edgeEnds(of: id), !ids.contains(ends.target), !ids.contains(ends.source) else { continue }
+            for (parent, child) in [(ends.source, ends.target), (ends.target, ends.source)]
+            where state.effectiveParent(of: child) == parent {
+                commands.append(Reparent(child, to: nil))
+            }
+        }
+        if commands.count == 1 { run(DeleteObjects(ids)) } else { run(Batch(commands: commands, name: "Xoá")) }
     }
 }
 

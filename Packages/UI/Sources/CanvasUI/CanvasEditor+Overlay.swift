@@ -10,6 +10,7 @@ extension CanvasEditor {
     /// đường căn lề, huy hiệu bình luận, con trỏ người khác.
     /// Kích thước tính theo point màn hình (chia zoom) để không to nhỏ theo zoom.
     func updateOverlay() {
+        updateOptionsAnchor()
         let px = 1 / session.camera.zoom
         let accent = RGBA(hex: Palette.accent)
         let coral = RGBA(hex: Palette.coral)
