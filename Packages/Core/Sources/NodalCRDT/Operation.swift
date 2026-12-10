@@ -54,6 +54,21 @@ public struct Field: RawRepresentable, Hashable, Sendable, Codable {
     public static let author = Field(rawValue: "author")
     public static let createdAt = Field(rawValue: "createdAt")
     public static let resolved = Field(rawValue: "resolved")
+    /// Ký hiệu đầu connector (ghi đè `startArrow`/`endArrow`): "none" | "arrow" | "openArrow" | "triangle" |
+    /// "diamond" | "filledDiamond" | "circle" | "filledCircle" | "socket" | "crowsFoot" | "one".
+    public static let startMarker = Field(rawValue: "style.startMarker")
+    public static let endMarker = Field(rawValue: "style.endMarker")
+    /// Định dạng chữ của khối.
+    public static let bold = Field(rawValue: "style.bold")
+    public static let italic = Field(rawValue: "style.italic")
+    public static let underline = Field(rawValue: "style.underline")
+    public static let textColor = Field(rawValue: "style.textColor")
+    /// Căn chữ: "center" | "left" | "right".
+    public static let textAlign = Field(rawValue: "style.textAlign")
+    /// Bóng đổ của khối (mặc định theo loại khối).
+    public static let shadow = Field(rawValue: "style.shadow")
+    /// Bo góc của khối hình chữ nhật (đơn vị thế giới).
+    public static let cornerRadius = Field(rawValue: "style.cornerRadius")
 }
 
 public enum FieldValue: Sendable, Codable, Hashable {

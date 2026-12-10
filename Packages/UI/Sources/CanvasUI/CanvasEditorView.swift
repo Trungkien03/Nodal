@@ -48,7 +48,10 @@ public struct CanvasEditorView: View {
                     }
                     .animation(.spring(response: 0.4, dampingFraction: 0.85), value: editor.isPageEmpty)
                     .overlay(alignment: .top) {
-                        DrawingToolbar(editor: editor).padding(.top, Spacing.m)
+                        FormatBar(editor: editor).padding(.top, Spacing.m).padding(.horizontal, 70)
+                    }
+                    .overlay(alignment: .leading) {
+                        ToolRail(editor: editor).padding(.leading, Spacing.m)
                     }
                     .overlay(alignment: .bottomTrailing) {
                         ZoomControl(session: editor.session) { editor.zoomToFit() }.padding(Spacing.m)
@@ -139,15 +142,17 @@ public struct CanvasEditorView: View {
             Button("Nhập dàn ý…", systemImage: "square.and.arrow.down") { importing = true }
                 .help("Nhập file OPML hoặc Markdown thành cây nút")
             Menu("Xuất", systemImage: "square.and.arrow.up") {
-                Section("Trang hiện tại") {
-                    ForEach(CanvasExportFormat.allCases) { format in
-                        Button(format.title) {
-                            if let data = editor.export(format, title: title) { exporting = (ExportedFile(data: data), format) }
+                ForEach(CanvasExportFormat.sections, id: \.title) { section in
+                    Section(section.title) {
+                        ForEach(section.formats) { format in
+                            Button(format.title) {
+                                if let data = editor.export(format, title: title) { exporting = (ExportedFile(data: data), format) }
+                            }
                         }
                     }
                 }
-                Section("Vùng chọn") {
-                    ForEach([CanvasExportFormat.png, .pdf, .svg]) { format in
+                Menu("Chỉ vùng chọn") {
+                    ForEach(CanvasExportFormat.allCases.filter(\.supportsSelection)) { format in
                         Button(format.title) {
                             if let data = editor.export(format, title: title, selectionOnly: true) {
                                 exporting = (ExportedFile(data: data), format)

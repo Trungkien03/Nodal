@@ -37,6 +37,8 @@ public final class CanvasEditor: CanvasInputHandler {
     /// Bình luận đang mở trong bảng bình luận.
     public var focusedComment: ObjectID?
     public var showsComments = false
+    /// Cọ định dạng: nhấp đối tượng kế tiếp để áp định dạng này.
+    public var formatBrush: FormatBrush?
     /// Khối đang chờ bình luận mới (nil = cả trang).
     public var commentDraftTarget: ObjectID?
     /// Tên hiện trong bình luận và con trỏ cộng tác.
@@ -438,10 +440,22 @@ public final class CanvasEditor: CanvasInputHandler {
         public var fontSize: Double?
         public var lineStyle = "orthogonal"
         public var dash = "solid"
-        public var endArrow = true
-        public var startArrow = false
+        public var startMarker = "none"
+        public var endMarker = "arrow"
         public var locked = false
         public var grouped = false
+        // Định dạng chữ / khối (khối đầu tiên trong vùng chọn).
+        public var bold = false
+        public var italic = false
+        public var underline = false
+        public var textColor: UInt32?
+        public var textAlign = "center"
+        public var shadow = false
+        public var cornerRadius: Double?
+        /// Khối đầu tiên có chữ căn được (không phải biểu tượng).
+        public var alignable = false
+        public var endArrow: Bool { endMarker != "none" }
+        public var startArrow: Bool { startMarker != "none" }
         public var isEmpty: Bool { nodes + edges + inks == 0 }
     }
 
@@ -457,8 +471,8 @@ public final class CanvasEditor: CanvasInputHandler {
                     let look = SceneBuilder.look(of: id, in: state, selected: false)
                     info.lineStyle = look.line.rawValue
                     info.dash = look.dash.rawValue
-                    info.endArrow = look.endArrow
-                    info.startArrow = look.startArrow
+                    info.endMarker = look.endMarker.rawValue
+                    info.startMarker = look.startMarker.rawValue
                     if info.nodes == 0 {
                         info.stroke = look.color.hex
                         info.strokeWidth = look.width
@@ -480,6 +494,21 @@ public final class CanvasEditor: CanvasInputHandler {
                     info.stroke = SceneBuilder.color(.stroke, of: id, in: state) ?? style.stroke.hex
                     info.strokeWidth = SceneBuilder.number(.strokeWidth, of: id, in: state) ?? style.strokeWidth
                     info.fontSize = SceneBuilder.number(.fontSize, of: id, in: state) ?? style.fontSize
+                    let text = TextLook(of: id, in: state, style: style, fill: info.fill)
+                    info.bold = text.bold
+                    info.italic = text.italic
+                    info.underline = text.underline
+                    info.textColor = text.color.hex
+                    info.textAlign = switch text.align {
+                    case .left: "left"
+                    case .right: "right"
+                    default: "center"
+                    }
+                    info.alignable = [.center, .left, .right].contains(style.textAlign)
+                    info.shadow = (SceneBuilder.flag(.shadow, of: id, in: state) ?? style.shadow) && info.fill != nil
+                    if style.kind == .roundedRect, style.table == nil {
+                        info.cornerRadius = SceneBuilder.number(.cornerRadius, of: id, in: state) ?? style.cornerRadius
+                    }
                 }
                 info.nodes += 1
             }

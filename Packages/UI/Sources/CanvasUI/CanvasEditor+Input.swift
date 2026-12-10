@@ -101,7 +101,9 @@ extension CanvasEditor {
             gesture = .ink(points: [p])
             return true
         case .connector:
-            if let id = node(at: p), let f = scene.frame(of: id) {
+            if let id = node(at: p), let anchor = sequenceAnchor(id, y: p.y, towardX: nil) {
+                gesture = .connect(from: .point(anchor), side: nil, current: p, target: nil)
+            } else if let id = node(at: p), let f = scene.frame(of: id) {
                 gesture = .connect(from: .node(id), side: Self.nearestSide(of: f, to: p), current: p, target: nil)
             } else {
                 gesture = .connect(from: .point(p), side: nil, current: p, target: nil)
@@ -115,6 +117,15 @@ extension CanvasEditor {
             beginComment(on: target)
             return true
         }
+        if let brush = formatBrush {
+            // Cọ định dạng: áp lên đối tượng được nhấp rồi bỏ cọ.
+            formatBrush = nil
+            switch hit(p) {
+            case let .node(id)?, let .edge(id)?: applyFormat(brush, to: expandGroups([id]))
+            default: break
+            }
+            return false
+        }
         switch hit(p) {
         case let .badge(target)?:
             openComments(for: target)
@@ -124,7 +135,8 @@ extension CanvasEditor {
             gesture = .resize(id: id, corner: corner, original: f, current: f)
             return true
         case let .port(id, side)?:
-            gesture = .connect(from: .node(id), side: side, current: p, target: nil)
+            let from: SceneBuilder.End = sequenceAnchor(id, y: p.y, towardX: nil).map { .point($0) } ?? .node(id)
+            gesture = .connect(from: from, side: side, current: p, target: nil)
             hovered = nil
             updateOverlay()
             return true
@@ -273,7 +285,14 @@ extension CanvasEditor {
             case let .point(q): q
             }
             let far = (current - start).squaredLength > pow(30 / session.camera.zoom, 2)
-            if let target {
+            if let target, let anchor = sequenceAnchor(target, y: start.y, towardX: start.x) {
+                // Thông điệp giữa hai đường đời: nằm ngang, nét thẳng.
+                let end = Point(anchor.x, start.y)
+                let command = CreateConnector(from: from, to: .point(end))
+                selection = [command.id]
+                run(Batch(commands: [command, SetStyle(ids: [command.id], field: .lineStyle, value: .string("straight"), name: "")],
+                          name: "Thông điệp"))
+            } else if let target {
                 let command = CreateConnector(from: from, to: .node(target))
                 selection = [command.id]
                 run(command)

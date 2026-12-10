@@ -61,6 +61,7 @@ struct TemplateCard: View {
 public struct TemplateGallery: View {
     let onPick: (CanvasTemplate) -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
 
     public init(onPick: @escaping (CanvasTemplate) -> Void) { self.onPick = onPick }
 
@@ -77,12 +78,24 @@ public struct TemplateGallery: View {
                     .buttonStyle(.borderless)
                     .keyboardShortcut(.cancelAction)
             }
+            TextField("Tìm mẫu: UML, tuần tự, Observer, MVC, triển khai…", text: $query)
+                .textFieldStyle(.roundedBorder)
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: Spacing.m)], spacing: Spacing.m) {
-                    ForEach(CanvasTemplate.all) { t in
-                        TemplateCard(template: t) {
-                            onPick(t)
-                            dismiss()
+                VStack(alignment: .leading, spacing: Spacing.l) {
+                    ForEach(CanvasTemplate.categories, id: \.self) { category in
+                        let items = CanvasTemplate.all.filter { $0.category == category && $0.matches(query) }
+                        if !items.isEmpty {
+                            VStack(alignment: .leading, spacing: Spacing.s) {
+                                Text(category).font(.headline)
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: Spacing.m)], spacing: Spacing.m) {
+                                    ForEach(items) { t in
+                                        TemplateCard(template: t) {
+                                            onPick(t)
+                                            dismiss()
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -102,11 +115,11 @@ struct EmptyCanvasStarter: View {
         VStack(spacing: Spacing.m) {
             VStack(spacing: 4) {
                 Text("Canvas đang trống").font(.title3.weight(.semibold))
-                Text("Chọn công cụ trên thanh phía trên để vẽ, hoặc bắt đầu từ một mẫu.")
+                Text("Chọn công cụ ở thanh bên trái để vẽ, hoặc bắt đầu từ một mẫu.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             HStack(spacing: Spacing.s) {
-                ForEach(CanvasTemplate.all.filter { $0.kind != .blank }.prefix(4)) { t in
+                ForEach([CanvasTemplate.Kind.umlClass, .sequence, .crc, .flowchart].map(CanvasTemplate.init(kind:))) { t in
                     TemplateCard(template: t, compact: true) { onPick(t) }.frame(width: 150)
                 }
             }

@@ -25,13 +25,20 @@ struct TemplateTests {
         let live = state.liveObjects
         #expect(live.isEmpty == (template.kind == .blank))
         for id in live {
-            if let ends = state.edgeEnds(of: id) {
-                #expect(state.isLive(ends.source) && state.isLive(ends.target))
+            if state.kind(of: id) == .edge {
+                // Mỗi đầu gắn vào khối còn sống hoặc là điểm tự do.
+                for (object, point) in [(Field.source, Field.sourcePoint), (.target, .targetPoint)] {
+                    if case let .object(o?)? = state.value(object, of: id) {
+                        #expect(state.isLive(o))
+                    } else {
+                        #expect(state.value(point, of: id) != nil)
+                    }
+                }
             } else {
                 #expect(state.frame(of: id) != nil)
-                // Cổng BPMN là biểu tượng, không cần chữ.
-                let gateway = [Stencil.bpmnExclusive, .bpmnParallel].contains(Stencil(state.kind(of: id)))
-                #expect(gateway || !(state.title(of: id) ?? "").isEmpty)
+                // Khối dạng ký hiệu (cổng, kích hoạt, trạng thái đầu/cuối) không cần chữ.
+                let symbolic = Stencil(state.kind(of: id))?.defaultTitle.isEmpty ?? false
+                #expect(symbolic || !(state.title(of: id) ?? "").isEmpty)
             }
         }
         if template.kind != .blank { #expect(TemplateThumbnails.image(for: template) != nil) }

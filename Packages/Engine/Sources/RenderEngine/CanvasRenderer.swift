@@ -112,7 +112,7 @@ public final class CanvasRenderer {
     }
 
     private func buffers(for prepared: PreparedScene, reusing current: [FrameBuffers]) -> [FrameBuffers] {
-        let need = (shapes: prepared.shapes.count + 2 * prepared.arrows.count,
+        let need = (shapes: prepared.shapes.count + prepared.markerCount,
                     segments: prepared.segments.count, glyphs: prepared.glyphs.count)
         let fits = current.first.map {
             $0.shapes.length >= need.shapes * MemoryLayout<GPUShape>.stride
@@ -260,10 +260,10 @@ public final class CanvasRenderer {
                 segmentCount += 1
             }
             if lod.showsArrows {
-                for a in [scene.arrows[c], scene.startArrows[c]].compactMap({ $0 }) {
+                for a in scene.markers[c] {
                     shapeOut[shapeCount] = GPUShape(
                         center: rel(a.center), halfSize: a.halfSize, fill: a.fill, stroke: a.stroke,
-                        cornerRadius: 0, strokeWidth: 0, kind: a.kind, rotation: a.rotation)
+                        cornerRadius: 0, strokeWidth: a.strokeWidth, kind: a.kind, rotation: a.rotation)
                     shapeCount += 1
                 }
             }

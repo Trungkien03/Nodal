@@ -10,6 +10,9 @@ public struct CanvasTemplate: Identifiable, Hashable, Sendable {
     public enum Kind: String, CaseIterable, Sendable {
         case blank, flowchart, mindmap, orgChart, swimlane, cloudArchitecture, brainstorm, kanban
         case umlClass, erd, bpmn, network
+        case crc, useCase, sequence, stateMachine, mvc
+        case observer, mediator, composite, factoryMethod, adapter, decorator
+        case componentDeployment, packages, fourPlusOne
     }
 
     public let kind: Kind
@@ -33,6 +36,20 @@ public struct CanvasTemplate: Identifiable, Hashable, Sendable {
         case .erd: "Sơ đồ thực thể (ERD)"
         case .bpmn: "Quy trình BPMN"
         case .network: "Sơ đồ mạng"
+        case .crc: "Thẻ CRC từ User Story"
+        case .useCase: "Biểu đồ ca sử dụng"
+        case .sequence: "Biểu đồ tuần tự"
+        case .stateMachine: "Biểu đồ trạng thái"
+        case .mvc: "MVC · Entity–Boundary–Control"
+        case .observer: "Observer"
+        case .mediator: "Mediator"
+        case .composite: "Composite"
+        case .factoryMethod: "Factory Method"
+        case .adapter: "Adapter"
+        case .decorator: "Decorator"
+        case .componentDeployment: "Thành phần & triển khai"
+        case .packages: "Biểu đồ gói"
+        case .fourPlusOne: "Mô hình 4+1 View (Kruchten)"
         }
     }
 
@@ -50,6 +67,20 @@ public struct CanvasTemplate: Identifiable, Hashable, Sendable {
         case .erd: "Bảng, cột, khoá và quan hệ"
         case .bpmn: "Sự kiện, tác vụ, cổng, luồng"
         case .network: "Người dùng, tường lửa, máy chủ, dữ liệu"
+        case .crc: "Danh từ → lớp, động từ → trách nhiệm"
+        case .useCase: "Tác nhân, ca sử dụng, «include» / «extend»"
+        case .sequence: "Đường đời, kích hoạt, thông điệp, alt"
+        case .stateMachine: "Trạng thái, entry/exit, chuyển trạng thái"
+        case .mvc: "Model · View · Controller và Observer"
+        case .observer: "Subject thông báo cho các Observer"
+        case .mediator: "Trung gian điều phối các Colleague"
+        case .composite: "Cây Leaf / Composite dùng chung giao diện"
+        case .factoryMethod: "Lớp con quyết định đối tượng được tạo"
+        case .adapter: "Chuyển giao diện Adaptee thành Target"
+        case .decorator: "Xếp chồng hành vi lúc chạy"
+        case .componentDeployment: "Ball/socket, nút, artifact, «manifest»"
+        case .packages: "Gói, phần tử public/private, «import»"
+        case .fourPlusOne: "Logical · Process · Development · Physical + Scenarios"
         }
     }
 
@@ -67,7 +98,41 @@ public struct CanvasTemplate: Identifiable, Hashable, Sendable {
         case .erd: "tablecells"
         case .bpmn: "point.3.connected.trianglepath.dotted"
         case .network: "network"
+        case .crc: "rectangle.split.2x1"
+        case .useCase: "person.crop.circle.badge.checkmark"
+        case .sequence: "arrow.left.arrow.right"
+        case .stateMachine: "circle.circle"
+        case .mvc: "square.3.layers.3d"
+        case .observer: "dot.radiowaves.left.and.right"
+        case .mediator: "point.3.filled.connected.trianglepath.dotted"
+        case .composite: "list.bullet.indent"
+        case .factoryMethod: "hammer"
+        case .adapter: "powerplug"
+        case .decorator: "square.stack"
+        case .componentDeployment: "server.rack"
+        case .packages: "folder"
+        case .fourPlusOne: "square.grid.2x2"
         }
+    }
+
+    /// Nhóm trong bộ sưu tập mẫu.
+    public var category: String {
+        switch kind {
+        case .blank, .flowchart, .mindmap, .orgChart, .swimlane, .brainstorm, .kanban: "Cơ bản"
+        case .crc, .umlClass, .useCase, .sequence, .stateMachine, .mvc: "Thiết kế hướng đối tượng (UML)"
+        case .observer, .mediator, .composite, .factoryMethod, .adapter, .decorator: "Mẫu thiết kế (GoF)"
+        case .componentDeployment, .packages, .fourPlusOne, .cloudArchitecture, .network: "Kiến trúc phần mềm"
+        case .erd, .bpmn: "Dữ liệu & quy trình"
+        }
+    }
+
+    public static let categories = ["Thiết kế hướng đối tượng (UML)", "Mẫu thiết kế (GoF)", "Kiến trúc phần mềm",
+                                    "Cơ bản", "Dữ liệu & quy trình"]
+
+    /// Từ khoá tìm kiếm (tên, mô tả, nhóm).
+    func matches(_ query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return q.isEmpty || [title, subtitle, category].contains { $0.lowercased().contains(q) }
     }
 
     /// Lệnh dựng nội dung mẫu, căn quanh `origin`.
@@ -206,18 +271,25 @@ public struct CanvasTemplate: Identifiable, Hashable, Sendable {
             }
 
         case .umlClass:
-            let base = t.node(.umlClass, "TaiKhoan", at: Point(0, -200), size: Size(width: 220, height: 150),
-                              body: "- id: UUID\n- email: String\n--\n+ dangNhap(): Bool\n+ doiMatKhau()")
-            let customer = t.node(.umlClass, "KhachHang", at: Point(-220, 60), size: Size(width: 220, height: 130),
+            let account = t.node(.umlAbstract, "TaiKhoan", at: Point(-120, -250), size: Size(width: 230, height: 160),
+                                 body: "# id: UUID\n# email: String\n--\n+ dangNhap(): Bool\n+ doiMatKhau()")
+            let pay = t.node(.umlInterface, "IThanhToan", at: Point(340, -250), size: Size(width: 220, height: 96),
+                             body: "+ thanhToan(soTien): Bool")
+            let customer = t.node(.umlClass, "KhachHang", at: Point(-300, 20), size: Size(width: 220, height: 120),
                                   body: "- diaChi: String\n--\n+ datHang(): DonHang")
-            let staff = t.node(.umlClass, "NhanVien", at: Point(220, 60), size: Size(width: 220, height: 130),
+            let staff = t.node(.umlClass, "NhanVien", at: Point(60, 20), size: Size(width: 220, height: 120),
                                body: "- phongBan: String\n--\n+ duyetDon(d: DonHang)")
-            let order = t.node(.umlClass, "DonHang", at: Point(-220, 300), size: Size(width: 220, height: 130),
-                               body: "- ma: String\n- tong: Decimal\n--\n+ thanhToan()")
-            t.edge(customer, base, line: "straight")
-            t.edge(staff, base, line: "straight")
-            t.edge(customer, order, arrow: false, label: "1 .. *")
-            t.edge(staff, order, dash: "dashed", label: "duyệt")
+            let card = t.node(.umlClass, "TheNganHang", at: Point(340, 20), size: Size(width: 200, height: 110),
+                              body: "- soThe: String\n--\n+ thanhToan(soTien): Bool")
+            let order = t.node(.umlClass, "DonHang", at: Point(-300, 290), size: Size(width: 220, height: 130),
+                               body: "- ma: String\n- tong: Decimal\n--\n+ themDong(d)\n+ thanhToan(p: IThanhToan)")
+            let line = t.node(.umlClass, "DongHang", at: Point(60, 290), size: Size(width: 200, height: 110),
+                              body: "- soLuong: Int\n--\n+ thanhTien(): Decimal")
+            t.edge(customer, account, relation: .generalization)
+            t.edge(staff, account, relation: .generalization)
+            t.edge(card, pay, relation: .realization)
+            t.edge(customer, order, relation: .directedAssociation, label: "đặt  1..*")
+            t.edge(order, line, relation: .composition, label: "1..*")
 
         case .erd:
             let users = t.node(.entity, "nguoi_dung", at: Point(-300, -60), size: Size(width: 220, height: 150),
@@ -275,6 +347,212 @@ public struct CanvasTemplate: Identifiable, Hashable, Sendable {
             t.edge(web1, db)
             t.edge(web2, db, line: "straight")
             t.edge(web2, cache, dash: "dashed")
+
+        case .crc:
+            t.node(.umlNote, "User story: As a khách hàng, I want to đặt hàng trực tuyến, so that tôi không phải đến cửa hàng.\n"
+                   + "Danh từ (khách hàng, giỏ hàng, đơn hàng, thanh toán) → lớp · Động từ (đặt, thêm, thanh toán) → trách nhiệm.",
+                   at: Point(0, -230), size: Size(width: 660, height: 76))
+            let cards: [(String, String, Point)] = [
+                ("KhachHang", "Xem sản phẩm\nĐặt hàng\nThanh toán đơn\n--\nGioHang\nDonHang", Point(-170, -40)),
+                ("GioHang", "Thêm / bớt sản phẩm\nTính tổng tiền\n--\nSanPham", Point(170, -40)),
+                ("DonHang", "Lưu thông tin đơn\nCập nhật trạng thái\n--\nKhachHang\nThanhToan", Point(-170, 170)),
+                ("ThanhToan", "Xử lý thanh toán\nXác nhận giao dịch\n--\nDonHang", Point(170, 170)),
+            ]
+            for (name, body, p) in cards {
+                t.node(.crc, name, at: p, size: Size(width: 300, height: 170), body: body)
+            }
+
+        case .useCase:
+            t.node(.container, "Hệ thống bán hàng", at: Point(40, 0), size: Size(width: 520, height: 470))
+            let customer = t.node(.umlActor, "Khách hàng", at: Point(-380, -60))
+            let staff = t.node(.umlActor, "Nhân viên", at: Point(-380, 150))
+            let order = t.node(.useCase, "Đặt hàng", at: Point(-60, -130))
+            let pay = t.node(.useCase, "Thanh toán", at: Point(200, -130))
+            let login = t.node(.useCase, "Đăng nhập", at: Point(-60, 30))
+            let coupon = t.node(.useCase, "Áp mã giảm giá", at: Point(200, 30))
+            let approve = t.node(.useCase, "Duyệt đơn", at: Point(-60, 170))
+            t.edge(customer, order, relation: .association)
+            t.edge(staff, approve, relation: .association)
+            t.edge(order, pay, relation: .include)
+            t.edge(order, login, relation: .include)
+            t.edge(coupon, pay, relation: .extend)
+
+        case .sequence:
+            let names = [":GiaoDien", ":BoDieuKhien", ":DonHang", ":CSDL"]
+            let xs: [Double] = [-330, -110, 110, 330]
+            t.node(.fragment, "alt", at: Point(0, 110), size: Size(width: 800, height: 170), body: "[thanh toán thành công]")
+            for (name, x) in zip(names, xs) {
+                t.node(.lifeline, name, at: Point(x, -20), size: Size(width: 130, height: 460))
+            }
+            t.node(.activation, "", at: Point(-110, 0), size: Size(width: 16, height: 330))
+            t.node(.activation, "", at: Point(110, -65), size: Size(width: 16, height: 110))
+            t.node(.activation, "", at: Point(330, -50), size: Size(width: 16, height: 40))
+            t.message(from: Point(-330, -160), to: Point(-118, -160), relation: .syncMessage, label: "datHang(gioHang)")
+            t.message(from: Point(-102, -115), to: Point(102, -115), relation: .syncMessage, label: "taoDon()")
+            t.message(from: Point(118, -65), to: Point(322, -65), relation: .syncMessage, label: "luu(don)")
+            t.message(from: Point(322, -35), to: Point(118, -35), relation: .returnMessage, label: "ok")
+            t.message(from: Point(102, -15), to: Point(-102, -15), relation: .returnMessage, label: "don")
+            t.message(from: Point(-118, 75), to: Point(-330, 75), relation: .syncMessage, label: "hienXacNhan()")
+            t.message(from: Point(-400, 125), to: Point(400, 125), relation: .association, dash: "dashed")
+            t.node(.text, "[thất bại]", at: Point(-330, 145), size: Size(width: 110, height: 24), fontSize: 13)
+            t.message(from: Point(-118, 165), to: Point(-330, 165), relation: .syncMessage, label: "baoLoi()")
+
+        case .stateMachine:
+            let start = t.node(.initialState, "", at: Point(-520, 0))
+            let waiting = t.node(.umlState, "ChoXuLy", at: Point(-340, 0), body: "entry / guiEmail()")
+            let shipping = t.node(.umlState, "DangGiao", at: Point(0, 0), body: "entry / ganShipper()\nexit / capNhatKho()")
+            let done = t.node(.umlState, "DaGiao", at: Point(340, 0), body: "entry / xuatHoaDon()")
+            let cancelled = t.node(.umlState, "DaHuy", at: Point(-340, 230), body: "entry / hoanTien()")
+            let end = t.node(.finalState, "", at: Point(520, 0))
+            let end2 = t.node(.finalState, "", at: Point(-340, 360))
+            t.edge(start, waiting, relation: .transition)
+            t.edge(waiting, shipping, relation: .transition, label: "xác nhận")
+            t.edge(shipping, done, relation: .transition, label: "giao thành công")
+            t.edge(done, end, relation: .transition)
+            t.edge(waiting, cancelled, relation: .transition, label: "huỷ đơn")
+            t.edge(shipping, cancelled, relation: .transition, label: "giao thất bại")
+            t.edge(cancelled, end2, relation: .transition)
+
+        case .mvc:
+            let user = t.node(.umlActor, "Người dùng", at: Point(-440, -60))
+            let view = t.node(.umlBoundary, "View", at: Point(-200, -60), size: Size(width: 80, height: 64))
+            let controller = t.node(.umlControl, "Controller", at: Point(60, 120), size: Size(width: 80, height: 64))
+            let model = t.node(.umlEntityObject, "Model", at: Point(320, -60), size: Size(width: 80, height: 64))
+            t.edge(user, view, relation: .association, label: "thao tác")
+            t.edge(view, controller, relation: .directedAssociation, label: "sự kiện")
+            t.edge(controller, model, relation: .directedAssociation, label: "cập nhật")
+            t.edge(model, view, line: "straight", relation: .dependency, label: "notify() · Observer")
+            t.node(.umlNote, "Model (Entity): dữ liệu và logic nghiệp vụ\nView (Boundary): hiển thị, nhận thao tác\n"
+                   + "Controller (Control): nhận sự kiện, điều phối\nModel báo View qua Observer → View luôn mới.",
+                   at: Point(40, 320), size: Size(width: 430, height: 100))
+
+        case .observer:
+            let subject = t.node(.umlInterface, "Subject", at: Point(-240, -170), size: Size(width: 220, height: 110),
+                                 body: "+ attach(o: Observer)\n+ detach(o: Observer)\n+ notify()")
+            let observer = t.node(.umlInterface, "Observer", at: Point(240, -170), size: Size(width: 200, height: 80),
+                                  body: "+ update()")
+            let concrete = t.node(.umlClass, "ConcreteSubject", at: Point(-240, 110), size: Size(width: 220, height: 120),
+                                  body: "- state\n--\n+ getState()\n+ setState(s)")
+            let concreteObserver = t.node(.umlClass, "ConcreteObserver", at: Point(240, 110), size: Size(width: 220, height: 100),
+                                          body: "- observerState\n--\n+ update()")
+            t.edge(concrete, subject, relation: .realization)
+            t.edge(concreteObserver, observer, relation: .realization)
+            t.edge(subject, observer, relation: .aggregation, label: "observers 0..*")
+            t.edge(concreteObserver, concrete, relation: .directedAssociation, label: "subject")
+            t.node(.umlNote, "Subject đổi trạng thái → notify() gọi update() trên mọi Observer đã attach.",
+                   at: Point(0, 290), size: Size(width: 460, height: 56))
+
+        case .mediator:
+            let mediator = t.node(.umlInterface, "Mediator", at: Point(-240, -170), size: Size(width: 240, height: 80),
+                                  body: "+ notify(sender, event)")
+            let concrete = t.node(.umlClass, "ConcreteMediator", at: Point(-240, 110), size: Size(width: 240, height: 110),
+                                  body: "- a: ColleagueA\n- b: ColleagueB\n--\n+ notify(sender, event)")
+            let colleague = t.node(.umlAbstract, "Colleague", at: Point(220, -170), size: Size(width: 220, height: 100),
+                                   body: "# mediator: Mediator\n--\n+ send(event)")
+            let a = t.node(.umlClass, "ColleagueA", at: Point(110, 110), size: Size(width: 170, height: 80), body: "--\n+ doA()")
+            let b = t.node(.umlClass, "ColleagueB", at: Point(330, 110), size: Size(width: 170, height: 80), body: "--\n+ doB()")
+            t.edge(concrete, mediator, relation: .realization)
+            t.edge(a, colleague, relation: .generalization)
+            t.edge(b, colleague, relation: .generalization)
+            t.edge(colleague, mediator, relation: .directedAssociation, label: "mediator")
+            t.edge(concrete, a, line: "straight", relation: .directedAssociation)
+            t.node(.umlNote, "Colleague không gọi nhau trực tiếp mà qua Mediator → loose coupling.\nCẩn thận: Mediator dễ phình thành Large Class.",
+                   at: Point(0, 290), size: Size(width: 480, height: 64))
+
+        case .composite:
+            let component = t.node(.umlInterface, "Component", at: Point(0, -180), size: Size(width: 220, height: 80),
+                                   body: "+ operation()")
+            let leaf = t.node(.umlClass, "Leaf", at: Point(-230, 90), size: Size(width: 190, height: 80), body: "--\n+ operation()")
+            let composite = t.node(.umlClass, "Composite", at: Point(230, 90), size: Size(width: 240, height: 130),
+                                   body: "- children: List<Component>\n--\n+ add(c: Component)\n+ remove(c: Component)\n+ operation()")
+            t.edge(leaf, component, relation: .realization)
+            t.edge(composite, component, relation: .realization)
+            t.edge(composite, component, line: "curved", relation: .aggregation, label: "children 0..*")
+            t.node(.umlNote, "Client xử lý Leaf và Composite như nhau qua Component (cấu trúc cây đệ quy).",
+                   at: Point(0, 270), size: Size(width: 470, height: 56))
+
+        case .factoryMethod:
+            let creator = t.node(.umlAbstract, "Creator", at: Point(-230, -160), size: Size(width: 240, height: 100),
+                                 body: "--\n+ factoryMethod(): Product\n+ anOperation()")
+            let concreteCreator = t.node(.umlClass, "ConcreteCreator", at: Point(-230, 110), size: Size(width: 240, height: 80),
+                                         body: "--\n+ factoryMethod(): Product")
+            let product = t.node(.umlInterface, "Product", at: Point(230, -160), size: Size(width: 200, height: 80), body: "+ use()")
+            let concreteProduct = t.node(.umlClass, "ConcreteProduct", at: Point(230, 110), size: Size(width: 200, height: 80),
+                                         body: "--\n+ use()")
+            t.edge(concreteCreator, creator, relation: .generalization)
+            t.edge(concreteProduct, product, relation: .realization)
+            t.edge(creator, product, relation: .dependency, label: "dùng")
+            t.edge(concreteCreator, concreteProduct, relation: .dependency, label: "«create»")
+            t.node(.umlNote, "Lớp cha định nghĩa factoryMethod(); lớp con quyết định tạo Product cụ thể nào.",
+                   at: Point(0, 260), size: Size(width: 470, height: 56))
+
+        case .adapter:
+            let client = t.node(.umlClass, "Client", at: Point(-360, -150), size: Size(width: 160, height: 70), body: "")
+            let target = t.node(.umlInterface, "Target", at: Point(0, -150), size: Size(width: 200, height: 80), body: "+ request()")
+            let adapter = t.node(.umlClass, "Adapter", at: Point(0, 110), size: Size(width: 220, height: 100),
+                                 body: "- adaptee: Adaptee\n--\n+ request()")
+            let adaptee = t.node(.umlClass, "Adaptee", at: Point(340, 110), size: Size(width: 210, height: 80),
+                                 body: "--\n+ specificRequest()")
+            t.edge(client, target, relation: .directedAssociation)
+            t.edge(adapter, target, relation: .realization)
+            t.edge(adapter, adaptee, relation: .directedAssociation, label: "adaptee")
+            t.node(.umlNote, "request() của Adapter gọi adaptee.specificRequest():\nClient dùng hệ thống ngoài qua giao diện nó mong đợi.",
+                   at: Point(-40, 270), size: Size(width: 450, height: 64))
+
+        case .decorator:
+            let component = t.node(.umlInterface, "Component", at: Point(0, -220), size: Size(width: 220, height: 80), body: "+ operation()")
+            let concrete = t.node(.umlClass, "ConcreteComponent", at: Point(-270, 30), size: Size(width: 220, height: 80),
+                                  body: "--\n+ operation()")
+            let decorator = t.node(.umlAbstract, "Decorator", at: Point(220, 30), size: Size(width: 240, height: 100),
+                                   body: "- wrappee: Component\n--\n+ operation()")
+            let a = t.node(.umlClass, "ConcreteDecoratorA", at: Point(90, 270), size: Size(width: 210, height: 80),
+                           body: "--\n+ operation()")
+            let b = t.node(.umlClass, "ConcreteDecoratorB", at: Point(350, 270), size: Size(width: 210, height: 80),
+                           body: "--\n+ operation()\n+ addedBehavior()")
+            t.edge(concrete, component, relation: .realization)
+            t.edge(decorator, component, relation: .realization)
+            t.edge(decorator, component, line: "curved", relation: .aggregation, label: "wrappee 1")
+            t.edge(a, decorator, relation: .generalization)
+            t.edge(b, decorator, relation: .generalization)
+
+        case .componentDeployment:
+            let web = t.node(.umlComponent, "WebApp", at: Point(-300, -170))
+            let service = t.node(.umlComponent, "DichVuDonHang", at: Point(60, -170), size: Size(width: 200, height: 80))
+            let db = t.node(.umlComponent, "KhoDuLieu", at: Point(400, -170))
+            // Assembly connector: ball (cung cấp) của dịch vụ lồng trong socket (yêu cầu) của WebApp.
+            t.lollipop(provider: service, requirer: web, at: Point(-120, -170), label: "IDonHang")
+            t.lollipop(provider: db, requirer: service, at: Point(230, -170), label: "IKho")
+            let appServer = t.node(.deploymentNode, "Máy chủ ứng dụng", at: Point(-140, 120), size: Size(width: 330, height: 170))
+            let dbServer = t.node(.deploymentNode, "Máy chủ CSDL", at: Point(330, 120), size: Size(width: 260, height: 170))
+            let jar = t.node(.artifact, "donhang.jar", at: Point(-140, 140))
+            t.node(.artifact, "postgres", at: Point(330, 140))
+            t.edge(appServer, dbServer, relation: .association, label: "TCP/IP")
+            t.edge(jar, service, line: "straight", relation: .dependency, label: "«manifest»")
+
+        case .packages:
+            let ui = t.node(.umlPackage, "giaoDien", at: Point(-320, 0), size: Size(width: 260, height: 200))
+            let domain = t.node(.umlPackage, "nghiepVu", at: Point(0, 0), size: Size(width: 260, height: 200))
+            let data = t.node(.umlPackage, "duLieu", at: Point(320, 0), size: Size(width: 260, height: 200))
+            t.node(.text, "+ ManHinhDatHang\n+ ManHinhGioHang\n- BoDinhDang", at: Point(-320, 20), size: Size(width: 200, height: 90), fontSize: 14)
+            t.node(.text, "+ DonHang\n+ KhachHang\n- BoTinhGia", at: Point(0, 20), size: Size(width: 200, height: 90), fontSize: 14)
+            t.node(.text, "+ KhoDonHang\n- KetNoiCSDL", at: Point(320, 20), size: Size(width: 200, height: 90), fontSize: 14)
+            t.edge(ui, domain, relation: .dependency, label: "«import»")
+            t.edge(domain, data, relation: .dependency, label: "«import»")
+            t.node(.umlNote, "+ public: dùng được từ gói khác · - private: chỉ trong gói", at: Point(0, 190), size: Size(width: 420, height: 48))
+
+        case .fourPlusOne:
+            let views: [(String, String, Point, UInt32)] = [
+                ("Logical View", "Chức năng: lớp, đối tượng\nBiểu đồ lớp, trạng thái", Point(-300, -170), 0xEEF4FF),
+                ("Development View", "Tổ chức mã nguồn\nBiểu đồ gói, thành phần", Point(300, -170), 0xE3F7EA),
+                ("Process View", "Phi chức năng: hiệu năng,\nđồng thời, sẵn sàng", Point(-300, 170), 0xFFF4C2),
+                ("Physical View", "Triển khai lên phần cứng\nBiểu đồ triển khai", Point(300, 170), 0xFFE7DF),
+            ]
+            let scenarios = t.node(.ellipse, "Scenarios (+1)\nkịch bản ca sử dụng", at: .zero, size: Size(width: 230, height: 110),
+                                   fill: Palette.accent)
+            for (title, detail, p, fill) in views {
+                let v = t.node(.process, "\(title)\n\(detail)", at: p, size: Size(width: 260, height: 110), fill: fill)
+                t.edge(scenarios, v, line: "straight", relation: .dependency)
+            }
         }
     }
 }
@@ -289,7 +567,11 @@ struct TemplateBuilder {
     @discardableResult
     mutating func node(_ stencil: Stencil, _ title: String, at center: Point, size: Size? = nil,
                        fill: UInt32? = nil, fontSize: Double? = nil, body: String? = nil) -> ObjectID {
-        let id = add(stencil.kind, title, at: center, size: size ?? stencil.size, fill: fill, fontSize: fontSize, parent: nil)
+        var size = size ?? stencil.size
+        if let body, let fit = Decorations.fittedHeight(stencil, title: title, body: body), fit > size.height {
+            size.height = fit
+        }
+        let id = add(stencil.kind, title, at: center, size: size, fill: fill, fontSize: fontSize, parent: nil)
         if let body, let op = TextCRDT().makeInsert(body, at: 0, replica: b.replica, nextSeq: 0) {
             b.text(id, .body, op)
         }
@@ -317,16 +599,55 @@ struct TemplateBuilder {
     }
 
     mutating func edge(_ source: ObjectID, _ target: ObjectID, line: String? = nil, arrow: Bool = true,
-                       dash: String? = nil, label: String? = nil) {
+                       dash: String? = nil, relation: UMLRelation? = nil, label: String? = nil) {
         let id = ObjectID()
         b.create(id, .edge)
-        if let dash { b.set(id, .dash, .string(dash)) }
-        if let label { b.set(id, .title, .string(label)) }
+        style(id, relation: relation, dash: dash, label: label)
         b.set(id, .source, .object(source))
         b.set(id, .target, .object(target))
         nextKey(id)
         if let line { b.set(id, .lineStyle, .string(line)) }
         if !arrow { b.set(id, .endArrow, .bool(false)) }
+    }
+
+    /// Connector hai đầu tự do (thông điệp tuần tự, vạch chia khung alt), nét thẳng.
+    mutating func message(from a: Point, to c: Point, relation: UMLRelation, label: String? = nil, dash: String? = nil) {
+        let id = ObjectID()
+        b.create(id, .edge)
+        let p = a + origin, q = c + origin
+        b.set(id, .sourcePoint, .doubles([p.x, p.y]))
+        b.set(id, .targetPoint, .doubles([q.x, q.y]))
+        b.set(id, .lineStyle, .string("straight"))
+        style(id, relation: relation, dash: dash, label: label)
+        if dash != nil { b.set(id, .endMarker, .string("none")) }
+        nextKey(id)
+    }
+
+    /// Giao diện cung cấp (ball, từ `provider`) lồng trong giao diện yêu cầu (socket, từ `requirer`) tại `point`.
+    mutating func lollipop(provider: ObjectID, requirer: ObjectID, at point: Point, label: String) {
+        let p = point + origin
+        for (node, marker, text) in [(provider, ConnectorMarker.circle, label), (requirer, .socket, nil)] {
+            let id = ObjectID()
+            b.create(id, .edge)
+            b.set(id, .source, .object(node))
+            b.set(id, .targetPoint, .doubles([p.x, p.y]))
+            b.set(id, .lineStyle, .string("straight"))
+            b.set(id, .endMarker, .string(marker.rawValue))
+            if let text { b.set(id, .title, .string(text)) }
+            nextKey(id)
+        }
+    }
+
+    private mutating func style(_ id: ObjectID, relation: UMLRelation?, dash: String?, label: String?) {
+        if let relation {
+            let look = relation.look
+            b.set(id, .dash, .string(look.dash))
+            b.set(id, .startMarker, .string(look.start.rawValue))
+            b.set(id, .endMarker, .string(look.end.rawValue))
+            if label == nil, let l = look.label { b.set(id, .title, .string(l)) }
+        }
+        if let dash { b.set(id, .dash, .string(dash)) }
+        if let label { b.set(id, .title, .string(label)) }
     }
 
     private mutating func nextKey(_ id: ObjectID) {

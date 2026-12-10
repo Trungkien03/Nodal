@@ -49,8 +49,8 @@ struct SceneBuilder {
         var line: LineStyle = .orthogonal
         var color: RGBA = SceneBuilder.edgeColor
         var width: Double = 2
-        var endArrow = true
-        var startArrow = false
+        var endMarker: ConnectorMarker = .arrow
+        var startMarker: ConnectorMarker = .none
         var dash: DashStyle = .solid
         var selected = false
 
@@ -61,8 +61,9 @@ struct SceneBuilder {
             case .dashed: (w * 4, w * 3)
             case .dotted: (0.01, w * 2.2)
             }
-            return ConnectorItem(points: points, color: selected ? SceneBuilder.accent : color, width: w, endArrow: endArrow,
-                                 cornerRadius: line == .orthogonal ? 8 : 0, startArrow: startArrow, dash: dash, gap: gap)
+            return ConnectorItem(points: points, color: selected ? SceneBuilder.accent : color, width: w,
+                                 cornerRadius: line == .orthogonal ? 8 : 0, dash: dash, gap: gap,
+                                 startMarker: startMarker, endMarker: endMarker)
         }
     }
 
@@ -88,6 +89,8 @@ struct SceneBuilder {
         var body: String
         var stroke: RGBA
         var fontSize: Double
+        var text: TextLook
+        var fill: UInt32?
     }
 
     // MARK: Dựng
@@ -123,21 +126,28 @@ struct SceneBuilder {
             let stroke = Self.color(.stroke, of: id, in: state).map { RGBA(hex: $0) } ?? style.stroke
             let fontSize = Self.number(.fontSize, of: id, in: state) ?? style.fontSize
             let title = id == editing ? nil : state.title(of: id)
+            let text = TextLook(of: id, in: state, style: style, fill: fill)
+            let radius = Self.number(.cornerRadius, of: id, in: state) ?? style.cornerRadius
             var item = ShapeItem(
-                frame: frame, kind: style.kind, cornerRadius: min(style.cornerRadius, f.w / 2),
+                frame: frame, kind: style.kind, cornerRadius: min(radius, f.w / 2),
                 fill: fill.map { RGBA(hex: $0) } ?? .clear, stroke: stroke,
                 strokeWidth: Self.number(.strokeWidth, of: id, in: state) ?? style.strokeWidth,
-                label: style.table == nil ? title : nil,
-                fontSize: fontSize, textColor: RGBA(hex: Palette.text(on: style.textAlign == .below ? 0xFFFFFF : fill ?? 0xFFFFFF)),
-                shadow: style.shadow && fill != nil, labelAtTop: style.labelAtTop, behindConnectors: style.labelAtTop)
-            item.textAlign = style.textAlign
+                label: style.table == nil && !style.headerLabel ? title.map { (style.stereotype.map { "«\($0)»\n" } ?? "") + $0 } : nil,
+                fontSize: fontSize, textColor: text.color,
+                shadow: (Self.flag(.shadow, of: id, in: state) ?? style.shadow) && fill != nil,
+                labelAtTop: style.labelAtTop, behindConnectors: style.labelAtTop || style.behind)
+            item.textAlign = text.align
+            item.bold = text.bold
+            item.italic = text.italic
+            item.underline = text.underline
             item.icon = style.icon
             item.iconColor = RGBA(hex: style.iconColor)
             shapes.append(item)
             let node = NodeInfo(style: style, stencil: stencil, title: title,
-                                body: style.table != nil ? state.text(.body, of: id) : "", stroke: stroke, fontSize: fontSize)
+                                body: style.table != nil || style.headerLabel ? state.text(.body, of: id) : "", stroke: stroke,
+                                fontSize: fontSize, text: text, fill: fill)
             let extra = Decorations.make(style, stencil: stencil, frame: frame, title: node.title, body: node.body,
-                                         stroke: stroke, fontSize: fontSize)
+                                         stroke: stroke, fontSize: fontSize, text: text, fill: fill)
             if !extra.isEmpty {
                 info[id] = node
                 decor[id] = shapes.count ..< shapes.count + extra.count
@@ -166,7 +176,8 @@ struct SceneBuilder {
             let label = id == editing ? nil : state.title(of: id).flatMap { $0.isEmpty ? nil : $0 }
             let c = connectors.count
             add(EdgeRec(from: from, to: to, tree: false, edge: id, look: look, label: label), at: c)
-            if look.line == .orthogonal, case let .node(s) = from, case let .node(t) = to, let si = index[s], let ti = index[t] {
+            if look.line == .orthogonal, case let .node(s) = from, case let .node(t) = to, let si = index[s], let ti = index[t],
+               Self.blocks(shapes[si]), Self.blocks(shapes[ti]) {
                 requests.append((si, ti, c))
                 connectors.append(ConnectorItem(points: []))
             } else {
@@ -231,7 +242,7 @@ struct SceneBuilder {
             if let c = inkConnector[id], let pts = inks[id] { out.connectors[c].points = Self.inkPoints(pts, in: f) }
             if let range = decor[id], let n = info[id] {
                 let extra = Decorations.make(n.style, stencil: n.stencil, frame: f, title: n.title, body: n.body,
-                                             stroke: n.stroke, fontSize: n.fontSize)
+                                             stroke: n.stroke, fontSize: n.fontSize, text: n.text, fill: n.fill)
                 for (k, item) in zip(range, extra) { out.shapes[k] = item }
             }
         }
@@ -253,7 +264,7 @@ struct SceneBuilder {
                 guard case let .node(a) = rec.from, case let .node(b) = rec.to, let p = index[a], let c = index[b] else { continue }
                 out.connectors[e] = Self.treeConnector(from: out.shapes[p].frame, to: out.shapes[c].frame)
             } else if rec.look.line == .orthogonal, case let .node(a) = rec.from, case let .node(b) = rec.to,
-                      let p = index[a], let c = index[b] {
+                      let p = index[a], let c = index[b], Self.blocks(out.shapes[p]), Self.blocks(out.shapes[c]) {
                 routed.append((e, (p, c)))
             } else {
                 out.connectors[e] = rec.look.item(Self.direct(rec.look.line, from: endGeometry(rec.from, edge: rec.edge),
@@ -372,8 +383,10 @@ struct SceneBuilder {
         var look = EdgeLook(selected: selected)
         if case let .string(v)? = state.value(.lineStyle, of: id) { look.line = LineStyle(rawValue: v) ?? .orthogonal }
         if case let .string(v)? = state.value(.dash, of: id) { look.dash = DashStyle(rawValue: v) ?? .solid }
-        if case let .bool(v)? = state.value(.endArrow, of: id) { look.endArrow = v }
-        if case let .bool(v)? = state.value(.startArrow, of: id) { look.startArrow = v }
+        if case let .bool(v)? = state.value(.endArrow, of: id) { look.endMarker = v ? .arrow : .none }
+        if case let .bool(v)? = state.value(.startArrow, of: id) { look.startMarker = v ? .arrow : .none }
+        if case let .string(v)? = state.value(.endMarker, of: id), let m = ConnectorMarker(rawValue: v) { look.endMarker = m }
+        if case let .string(v)? = state.value(.startMarker, of: id), let m = ConnectorMarker(rawValue: v) { look.startMarker = m }
         if let c = color(.stroke, of: id, in: state) { look.color = RGBA(hex: c) }
         if let w = number(.strokeWidth, of: id, in: state) { look.width = w }
         return look
@@ -381,8 +394,13 @@ struct SceneBuilder {
 
     /// Nét vẽ tay (shape vô hình), vùng chứa và shape phụ không phải vật cản của connector.
     private static func obstacles(_ shapes: [ShapeItem]) -> [Rect] {
-        shapes.map { $0.behindConnectors || ($0.strokeWidth == 0 && $0.fill.a == 0 && $0.icon == nil && $0.textAlign != .below)
-            ? Rect(x: -1e9, y: -1e9, width: 0, height: 0) : $0.frame }
+        shapes.map { blocks($0) ? $0.frame : Rect(x: -1e9, y: -1e9, width: 0, height: 0) }
+    }
+
+    /// Shape là vật cản của bộ định tuyến (và đầu nối định tuyến được). Vùng chứa, nút triển khai, đường đời
+    /// và shape vô hình thì không: connector tới chúng đi đường gấp khúc trực tiếp.
+    static func blocks(_ s: ShapeItem) -> Bool {
+        !(s.behindConnectors || (s.strokeWidth == 0 && s.fill.a == 0 && s.icon == nil && s.textAlign != .below))
     }
 
     static func inkPoints(_ normalized: [Double], in f: Rect) -> [Point] {
@@ -393,6 +411,11 @@ struct SceneBuilder {
 
     static func color(_ field: Field, of id: ObjectID, in state: CanvasState) -> UInt32? {
         if case let .int(v)? = state.value(field, of: id) { return UInt32(truncatingIfNeeded: v) }
+        return nil
+    }
+
+    static func flag(_ field: Field, of id: ObjectID, in state: CanvasState) -> Bool? {
+        if case let .bool(v)? = state.value(field, of: id) { return v }
         return nil
     }
 
@@ -476,6 +499,35 @@ struct SceneBuilder {
         let midX = (start.x + end.x) / 2
         return ConnectorItem(points: [start, Point(midX, start.y), Point(midX, end.y), end],
                              color: treeColor, width: 2, endArrow: false, cornerRadius: 12)
+    }
+}
+
+/// Định dạng chữ của một khối: mặc định theo loại khối, ghi đè bằng trường style của đối tượng.
+struct TextLook: Equatable {
+    var color: RGBA
+    var bold: Bool
+    var italic: Bool
+    var underline: Bool
+    var align: ShapeItem.TextAlign
+    /// Người dùng đã chọn màu chữ (giữ nguyên cả trên dải tiêu đề màu).
+    var customColor: Bool
+
+    init(of id: ObjectID, in state: CanvasState, style: NodeStyle, fill: UInt32?) {
+        let custom = SceneBuilder.color(.textColor, of: id, in: state)
+        customColor = custom != nil
+        color = RGBA(hex: custom ?? Palette.text(on: style.textAlign == .below ? 0xFFFFFF : fill ?? 0xFFFFFF))
+        bold = SceneBuilder.flag(.bold, of: id, in: state) ?? style.bold
+        italic = SceneBuilder.flag(.italic, of: id, in: state) ?? style.italic
+        underline = SceneBuilder.flag(.underline, of: id, in: state) ?? style.underline
+        align = style.textAlign
+        if style.textAlign == .center || style.textAlign == .left || style.textAlign == .right,
+           case let .string(a)? = state.value(.textAlign, of: id) {
+            align = switch a {
+            case "left": .left
+            case "right": .right
+            default: .center
+            }
+        }
     }
 }
 

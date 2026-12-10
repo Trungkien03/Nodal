@@ -49,6 +49,10 @@ final class GlyphAtlas {
     private let padding = 2
     private let baseFont: CTFont
     private let boldFont: CTFont
+    private let italicFont: CTFont
+    private let boldItalicFont: CTFont
+    /// Ô đặc trong atlas để vẽ hình chữ nhật đặc bằng pipeline chữ (gạch chân).
+    private(set) var solid: Entry?
     private var icons: [String: Entry?] = [:]
     /// Cạnh ảnh biểu tượng (SF Symbols) trong atlas, pixel.
     static let iconRaster = 64
@@ -68,12 +72,35 @@ final class GlyphAtlas {
         baseFont = CTFontCreateUIFontForLanguage(.system, rasterSize, "vi" as CFString)
             ?? CTFontCreateWithName("Helvetica" as CFString, rasterSize, nil)
         boldFont = CTFontCreateCopyWithSymbolicTraits(baseFont, rasterSize, nil, .traitBold, .traitBold) ?? baseFont
+        italicFont = Self.italic(baseFont, size: rasterSize)
+        boldItalicFont = Self.italic(boldFont, size: rasterSize)
+        if let region = allocate(8, 8) {
+            let bytes = [UInt8](repeating: 255, count: 64)
+            texture.replace(region: MTLRegionMake2D(region.x, region.y, 8, 8), mipmapLevel: 0, withBytes: bytes, bytesPerRow: 8)
+            let dim = Float(dimension)
+            // Lấy mẫu phần giữa để bộ lọc tuyến tính không lẫn pixel bên ngoài.
+            solid = Entry(uvMin: SIMD2(Float(region.x + 3), Float(region.y + 3)) / dim,
+                          uvMax: SIMD2(Float(region.x + 5), Float(region.y + 5)) / dim, size: SIMD2(8, 8), bearing: .zero)
+        }
     }
 
-    func layout(_ text: String, bold: Bool = false) -> Line {
-        let key = bold ? "\u{1}" + text : text
+    /// Bản nghiêng: dùng nét nghiêng của font nếu có, không thì nghiêng bằng ma trận (12°).
+    private static func italic(_ font: CTFont, size: CGFloat) -> CTFont {
+        if let f = CTFontCreateCopyWithSymbolicTraits(font, size, nil, .traitItalic, .traitItalic) { return f }
+        var shear = CGAffineTransform(a: 1, b: 0, c: 0.21, d: 1, tx: 0, ty: 0)
+        return CTFontCreateCopyWithAttributes(font, size, &shear, nil)
+    }
+
+    func layout(_ text: String, bold: Bool = false, italic: Bool = false) -> Line {
+        let key = (bold ? "\u{1}" : "") + (italic ? "\u{2}" : "") + text
         if let cached = lines[key] { return cached }
-        let line = shape(text, font: bold ? boldFont : baseFont)
+        let font = switch (bold, italic) {
+        case (false, false): baseFont
+        case (true, false): boldFont
+        case (false, true): italicFont
+        case (true, true): boldItalicFont
+        }
+        let line = shape(text, font: font)
         if lines.count >= Self.lineCacheLimit { lines.removeAll(keepingCapacity: true) }
         lines[key] = line
         return line

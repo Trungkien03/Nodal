@@ -24,14 +24,24 @@ public enum DisplayListExport {
         }
         func connectors(top: Bool) {
             for c in list.connectors where c.points.count >= 2 && c.onTop == top {
-                let points = PreparedScene.rounded(c).map { "\(n($0.x)),\(n($0.y))" }.joined(separator: " ")
+                let (path, parts) = MarkerGeometry.resolve(c, path: PreparedScene.rounded(c))
+                func list(_ pts: [Point]) -> String { pts.map { "\(n($0.x)),\(n($0.y))" }.joined(separator: " ") }
                 let dash = c.dash > 0 ? " stroke-dasharray=\"\(n(c.dash)) \(n(c.gap))\"" : ""
-                out += "<polyline points=\"\(points)\" fill=\"none\" \(paint("stroke", c.color)) stroke-width=\"\(n(c.width))\" stroke-linejoin=\"round\" stroke-linecap=\"round\"\(dash)/>\n"
-                if c.startArrow, let tri = arrowTriangle(ConnectorItem(points: c.points.reversed(), color: c.color, width: c.width)) {
-                    out += "<polygon points=\"\(tri.map { "\(n($0.x)),\(n($0.y))" }.joined(separator: " "))\" \(paint("fill", c.color))/>\n"
-                }
-                if c.endArrow, let tri = arrowTriangle(c) {
-                    out += "<polygon points=\"\(tri.map { "\(n($0.x)),\(n($0.y))" }.joined(separator: " "))\" \(paint("fill", c.color))/>\n"
+                let line = "\(paint("stroke", c.color)) stroke-width=\"\(n(c.width))\" stroke-linejoin=\"round\" stroke-linecap=\"round\""
+                out += "<polyline points=\"\(list(path))\" fill=\"none\" \(line)\(dash)/>\n"
+                for part in parts {
+                    switch part {
+                    case let .shape(kind, center, half, rotation, filled):
+                        let fill = paint("fill", filled ? c.color : MarkerGeometry.paper)
+                        let stroke = filled ? "" : " \(line)"
+                        if let poly = MarkerGeometry.polygon(kind: kind, center: center, halfSize: half, rotation: rotation) {
+                            out += "<polygon points=\"\(list(poly))\" \(fill)\(stroke)/>\n"
+                        } else {
+                            out += "<circle cx=\"\(n(center.x))\" cy=\"\(n(center.y))\" r=\"\(n(half.x))\" \(fill)\(stroke)/>\n"
+                        }
+                    case let .polyline(pts):
+                        out += "<polyline points=\"\(list(pts))\" fill=\"none\" \(line)/>\n"
+                    }
                 }
             }
         }
@@ -58,7 +68,8 @@ public enum DisplayListExport {
                 for line in labelLines(label, item: s) {
                     out += "<text x=\"\(n(line.x))\" y=\"\(n(line.baseline))\" "
                         + "font-family=\"-apple-system, 'SF Pro Text', 'Helvetica Neue', sans-serif\" font-size=\"\(n(s.fontSize))\" "
-                        + (s.bold ? "font-weight=\"600\" " : "")
+                        + (s.bold ? "font-weight=\"600\" " : "") + (s.italic ? "font-style=\"italic\" " : "")
+                        + (s.underline ? "text-decoration=\"underline\" " : "")
                         + "\(paint("fill", s.textColor))>\(escape(line.text))</text>\n"
                 }
             }
@@ -86,21 +97,41 @@ public enum DisplayListExport {
         return data as Data
     }
 
-    /// PNG ở `scale` (2 = Retina); cạnh dài nhất bị giới hạn `maxPixels` để không tràn bộ nhớ.
-    public static func png(_ list: DisplayList, scale: Double = 2, maxPixels: Double = 8192) -> Data? {
-        let box = (list.bounds ?? Rect(x: 0, y: 0, width: 1, height: 1)).insetBy(dx: -padding, dy: -padding)
+    /// Ảnh raster ở `scale` (2 = Retina); cạnh dài nhất bị giới hạn `maxPixels`. `background` nil = trong suốt.
+    public static func image(_ list: DisplayList, scale: Double = 2, maxPixels: Double = 8192,
+                             background: RGBA? = RGBA(hex: 0xF7F7F7), margin: Double = padding) -> CGImage? {
+        let box = (list.bounds ?? Rect(x: 0, y: 0, width: 1, height: 1)).insetBy(dx: -margin, dy: -margin)
         let s = min(scale, maxPixels / max(box.size.width, box.size.height))
         let w = Int((box.size.width * s).rounded(.up)), h = Int((box.size.height * s).rounded(.up))
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.scaleBy(x: s, y: s)
-        draw(list, in: ctx, box: box, height: box.size.height, background: RGBA(hex: 0xF7F7F7))
-        guard let image = ctx.makeImage() else { return nil }
+        draw(list, in: ctx, box: box, height: box.size.height, background: background)
+        return ctx.makeImage()
+    }
+
+    /// PNG ở `scale` (2 = Retina); cạnh dài nhất bị giới hạn `maxPixels` để không tràn bộ nhớ.
+    public static func png(_ list: DisplayList, scale: Double = 2, maxPixels: Double = 8192,
+                           background: RGBA? = RGBA(hex: 0xF7F7F7)) -> Data? {
+        image(list, scale: scale, maxPixels: maxPixels, background: background).flatMap { encode($0, as: .png) }
+    }
+
+    /// JPEG (nền trắng, không trong suốt).
+    public static func jpeg(_ list: DisplayList, scale: Double = 2, quality: Double = 0.9) -> Data? {
+        image(list, scale: scale, background: RGBA(1, 1, 1)).flatMap { encode($0, as: .jpeg, quality: quality) }
+    }
+
+    /// TIFF (in ấn, giữ chất lượng).
+    public static func tiff(_ list: DisplayList, scale: Double = 2) -> Data? {
+        image(list, scale: scale, background: RGBA(1, 1, 1)).flatMap { encode($0, as: .tiff) }
+    }
+
+    static func encode(_ image: CGImage, as type: UTType, quality: Double? = nil) -> Data? {
         let data = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(data as CFMutableData, UTType.png.identifier as CFString, 1, nil)
-        else { return nil }
-        CGImageDestinationAddImage(dest, image, nil)
+        guard let dest = CGImageDestinationCreateWithData(data as CFMutableData, type.identifier as CFString, 1, nil) else { return nil }
+        let options = quality.map { [kCGImageDestinationLossyCompressionQuality: $0] as CFDictionary }
+        CGImageDestinationAddImage(dest, image, options)
         return CGImageDestinationFinalize(dest) ? data as Data : nil
     }
 
@@ -122,20 +153,25 @@ public enum DisplayListExport {
                 ctx.setStrokeColor(cg(c.color))
                 ctx.setLineWidth(c.width)
                 ctx.setLineDash(phase: 0, lengths: c.dash > 0 ? [c.dash, c.gap] : [])
-                ctx.addLines(between: PreparedScene.rounded(c).map { CGPoint(x: $0.x, y: $0.y) })
+                let (path, parts) = MarkerGeometry.resolve(c, path: PreparedScene.rounded(c))
+                ctx.addLines(between: path.map { CGPoint(x: $0.x, y: $0.y) })
                 ctx.strokePath()
                 ctx.setLineDash(phase: 0, lengths: [])
-                if c.startArrow, let tri = arrowTriangle(ConnectorItem(points: c.points.reversed(), color: c.color, width: c.width)) {
-                    ctx.setFillColor(cg(c.color))
-                    ctx.addLines(between: tri.map { CGPoint(x: $0.x, y: $0.y) })
-                    ctx.closePath()
-                    ctx.fillPath()
-                }
-                if c.endArrow, let tri = arrowTriangle(c) {
-                    ctx.setFillColor(cg(c.color))
-                    ctx.addLines(between: tri.map { CGPoint(x: $0.x, y: $0.y) })
-                    ctx.closePath()
-                    ctx.fillPath()
+                for part in parts {
+                    switch part {
+                    case let .shape(kind, center, half, rotation, filled):
+                        if let poly = MarkerGeometry.polygon(kind: kind, center: center, halfSize: half, rotation: rotation) {
+                            ctx.addLines(between: poly.map { CGPoint(x: $0.x, y: $0.y) })
+                            ctx.closePath()
+                        } else {
+                            ctx.addEllipse(in: CGRect(x: center.x - half.x, y: center.y - half.y, width: half.x * 2, height: half.y * 2))
+                        }
+                        ctx.setFillColor(cg(filled ? c.color : MarkerGeometry.paper))
+                        ctx.drawPath(using: filled ? .fill : .fillStroke)
+                    case let .polyline(pts):
+                        ctx.addLines(between: pts.map { CGPoint(x: $0.x, y: $0.y) })
+                        ctx.strokePath()
+                    }
                 }
             }
         }
@@ -187,6 +223,11 @@ public enum DisplayListExport {
         for line in labelLines(text, item: item) {
             ctx.textPosition = CGPoint(x: line.x, y: line.baseline)
             CTLineDraw(line.ctLine, ctx)
+            if item.underline {
+                let t = max(item.fontSize / 15, 0.8)
+                ctx.setFillColor(cg(item.textColor))
+                ctx.fill(CGRect(x: line.x, y: line.baseline + t * 1.6, width: line.width, height: t))
+            }
         }
         ctx.restoreGState()
     }
@@ -240,13 +281,17 @@ public enum DisplayListExport {
         /// Lề trái và đường chân chữ, toạ độ thế giới (y hướng xuống).
         var x: Double
         var baseline: Double
+        var width: Double
     }
 
     /// Ngắt dòng và căn lề như `PreparedScene.appendLabel` (giữa / trái / dưới khối / tiêu đề vùng chứa).
     static func labelLines(_ text: String, item: ShapeItem) -> [LabelLine] {
         let base = CTFontCreateUIFontForLanguage(.system, item.fontSize, "vi" as CFString)
             ?? CTFontCreateWithName("Helvetica" as CFString, item.fontSize, nil)
-        let font = item.bold ? (CTFontCreateCopyWithSymbolicTraits(base, item.fontSize, nil, .traitBold, .traitBold) ?? base) : base
+        var traits: CTFontSymbolicTraits = []
+        if item.bold { traits.insert(.traitBold) }
+        if item.italic { traits.insert(.traitItalic) }
+        let font = traits.isEmpty ? base : (CTFontCreateCopyWithSymbolicTraits(base, item.fontSize, nil, traits, traits) ?? base)
         func make(_ s: String) -> CTLine {
             CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [
                 NSAttributedString.Key(kCTFontAttributeName as String): font,
@@ -259,14 +304,15 @@ public enum DisplayListExport {
         let inset = item.textAlign == .left ? 10.0 : 8.0
         let maxWidth: Double = switch item.textAlign {
         case .below: max(f.size.width * 1.8, 120)
-        case .center, .left: max(f.size.width - 2 * inset, 10)
+        default: max(f.size.width - 2 * inset, 10)
         }
+        let wraps = item.textAlign == .center || item.textAlign == .below
         var lines: [(String, CTLine)] = []
         for paragraph in text.split(separator: "\n", omittingEmptySubsequences: false) {
             var current = ""
             for word in paragraph.split(separator: " ", omittingEmptySubsequences: false).map(String.init) {
                 let candidate = current.isEmpty ? word : current + " " + word
-                if !current.isEmpty, item.textAlign != .left, width(make(candidate)) > maxWidth {
+                if !current.isEmpty, wraps, width(make(candidate)) > maxWidth {
                     lines.append((current, make(current)))
                     current = word
                 } else {
@@ -281,14 +327,16 @@ public enum DisplayListExport {
         var top: Double = switch item.textAlign {
         case _ where item.labelAtTop: f.minY + 12
         case .below: f.maxY + 6
-        case .left: f.minY + 8
-        case .center: f.midY - total / 2
+        case .left, .right: f.minY + 8
+        case .center, .centerLines: f.midY - total / 2
         }
         var out: [LabelLine] = []
         for (s, line) in lines {
             let x: Double = if item.labelAtTop || item.textAlign == .left { f.minX + (item.labelAtTop ? 16 : inset) }
+                            else if item.textAlign == .right { f.maxX - inset - width(line) }
                             else { f.midX - width(line) / 2 }
-            out.append(LabelLine(text: s, ctLine: line, x: x, baseline: top + (lineHeight - ascent - descent) / 2 + ascent))
+            out.append(LabelLine(text: s, ctLine: line, x: x, baseline: top + (lineHeight - ascent - descent) / 2 + ascent,
+                                 width: width(line)))
             top += lineHeight
         }
         return out
@@ -299,22 +347,19 @@ public enum DisplayListExport {
     /// Đỉnh đa giác của hình thoi / bình hành (khớp SDF trong shader).
     static func polygon(_ s: ShapeItem) -> [Point] {
         let f = s.frame
+        if s.rotation != 0, s.kind == .arrow || s.kind == .diamond,
+           let poly = MarkerGeometry.polygon(kind: s.kind, center: f.center,
+                                             halfSize: SIMD2(f.size.width / 2, f.size.height / 2), rotation: s.rotation) {
+            return poly
+        }
+        if s.kind == .arrow {
+            return [Point(f.midX, f.minY), Point(f.maxX, f.maxY), Point(f.minX, f.maxY)]
+        }
         if s.kind == .parallelogram {
             let sk = min(f.size.height / 2 * 0.5, f.size.width / 2 * 0.3) * 2
             return [Point(f.minX + sk, f.minY), Point(f.maxX, f.minY), Point(f.maxX - sk, f.maxY), Point(f.minX, f.maxY)]
         }
         return [Point(f.midX, f.minY), Point(f.maxX, f.midY), Point(f.midX, f.maxY), Point(f.minX, f.midY)]
-    }
-
-    static func arrowTriangle(_ c: ConnectorItem) -> [Point]? {
-        guard c.points.count >= 2 else { return nil }
-        let end = c.points[c.points.count - 1], prev = c.points[c.points.count - 2]
-        let d = end - prev, len = (d * d).sum().squareRoot()
-        guard len > 0 else { return nil }
-        let dir = d / len, normal = Point(-dir.y, dir.x)
-        let length = 8 + c.width * 4, half = length * 0.8
-        let base = end - dir * length
-        return [end, base + normal * half, base - normal * half]
     }
 
     private static func cg(_ c: RGBA) -> CGColor {

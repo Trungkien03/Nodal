@@ -59,9 +59,32 @@ struct DisplayListExportTests {
         let svg = DisplayListExport.svg(list)
         #expect(svg.contains("<rect x=\"0\" y=\"0\" width=\"100\" height=\"50\""))
         #expect(svg.contains("<ellipse cx=\"250\""))
-        #expect(svg.contains("<polyline points=\"100,25 200,25\""))
+        // Đường dừng ở chân mũi tên (nửa dài 4 + 2 × 1.5 = 7).
+        #expect(svg.contains("<polyline points=\"100,25 193,25\""))
         #expect(svg.contains(">A &amp; &lt;B&gt;</text>"))
         #expect(svg.contains("viewBox=\"-40 -40 380 130\""))
+    }
+
+    @Test(arguments: ConnectorMarker.allCases)
+    func everyMarkerHasGeometryAndExports(_ marker: ConnectorMarker) {
+        let c = ConnectorItem(points: [Point(0, 0), Point(100, 0)], width: 2, startMarker: .none, endMarker: marker)
+        let (path, parts) = MarkerGeometry.resolve(c, path: c.points)
+        #expect(parts.isEmpty == (marker == .none))
+        #expect(path.last!.x <= 100 && path.last!.x > 60)
+        // Ký hiệu rỗng: đường không xuyên qua (dừng trước ký hiệu).
+        if [.triangle, .diamond, .circle].contains(marker) { #expect(path.last!.x < 90) }
+        let svg = DisplayListExport.svg(DisplayList(connectors: [c]))
+        #expect(marker == .none || svg.components(separatedBy: "<polyline").count > 2 || svg.contains("<polygon") || svg.contains("<circle"))
+    }
+
+    @Test func markersPointAlongTheLine() throws {
+        // Tam giác kế thừa ở đầu đích của đường đi lên: đỉnh trùng điểm cuối.
+        let c = ConnectorItem(points: [Point(0, 100), Point(0, 0)], endMarker: .triangle)
+        guard case let .shape(kind, center, half, rotation, filled)? = MarkerGeometry.resolve(c, path: c.points).parts.first
+        else { Issue.record("thiếu ký hiệu"); return }
+        #expect(!filled)
+        let poly = try #require(MarkerGeometry.polygon(kind: kind, center: center, halfSize: half, rotation: rotation))
+        #expect(abs(poly[0].x) < 1e-9 && abs(poly[0].y) < 1e-9)
     }
 
     @Test func pdfHasOnePageOfTheRightSize() throws {

@@ -44,8 +44,9 @@ struct PreparedScene {
 
     var segments: [Segment] = []
     var connectorSegments: [Range<Int>] = []
-    var arrows: [Shape?] = []
-    var startArrows: [Shape?] = []
+    /// Ký hiệu đầu connector (mũi tên, tam giác, kim cương…), theo connector.
+    var markers: [[Shape]] = []
+    var markerCount = 0
     var connectorOnTop: [Bool] = []
     var connectorIndex = RTree()
 
@@ -59,7 +60,7 @@ struct PreparedScene {
                 halfSize: SIMD2(Float(item.frame.size.width / 2), Float(item.frame.size.height / 2)),
                 fill: item.fill.simd, stroke: item.stroke.simd,
                 cornerRadius: Float(item.cornerRadius), strokeWidth: Float(item.strokeWidth),
-                kind: item.kind.rawValue | (item.shadow ? Self.shadowFlag : 0), rotation: 0,
+                kind: item.kind.rawValue | (item.shadow ? Self.shadowFlag : 0), rotation: Float(item.rotation),
                 background: item.behindConnectors))
             let start = glyphs.count
             if let icon = item.icon { appendIcon(icon, in: item, atlas: atlas) }
@@ -76,7 +77,7 @@ struct PreparedScene {
         for (i, item) in list.connectors.enumerated() {
             let start = segments.count
             let color = item.color.simd
-            let path = Self.rounded(item)
+            let (path, parts) = MarkerGeometry.resolve(item, path: Self.rounded(item))
             var travelled = 0.0
             for (a, b) in zip(path, path.dropFirst()) {
                 segments.append(Segment(a: a, b: b, color: color, halfWidth: Float(item.width / 2),
@@ -84,10 +85,23 @@ struct PreparedScene {
                 let d = b - a
                 travelled += (d * d).sum().squareRoot()
             }
+            var heads: [Shape] = []
+            for part in parts {
+                switch part {
+                case let .shape(kind, center, half, rotation, filled):
+                    heads.append(Shape(center: center, halfSize: SIMD2(Float(half.x), Float(half.y)),
+                                       fill: filled ? color : MarkerGeometry.paper.simd, stroke: color, cornerRadius: 0,
+                                       strokeWidth: filled ? 0 : Float(item.width), kind: kind.rawValue, rotation: Float(rotation)))
+                case let .polyline(pts):
+                    for (a, b) in zip(pts, pts.dropFirst()) {
+                        segments.append(Segment(a: a, b: b, color: color, halfWidth: Float(item.width / 2)))
+                    }
+                }
+            }
             connectorSegments.append(start ..< segments.count)
             connectorOnTop.append(item.onTop)
-            arrows.append(item.endArrow ? Self.arrowHead(for: item) : nil)
-            startArrows.append(item.startArrow ? Self.arrowHead(for: Self.reversed(item)) : nil)
+            markers.append(heads)
+            markerCount += heads.count
             if let box = Rect.bounding(item.points) {
                 let pad = item.width + 12 // chỗ cho đầu mũi tên
                 connectorBounds.append((i, box.insetBy(dx: -pad, dy: -pad)))
@@ -105,22 +119,24 @@ struct PreparedScene {
         let inset = item.textAlign == .left ? 10.0 : 8.0
         let maxWidth: Double = switch item.textAlign {
         case .below: max(f.size.width * 1.8, 120)
-        case .center, .left: max(f.size.width - 2 * inset, 10)
+        default: max(f.size.width - 2 * inset, 10)
         }
+        let wraps = item.textAlign == .center || item.textAlign == .below
+        func layout(_ s: String) -> GlyphAtlas.Line { atlas.layout(s, bold: item.bold, italic: item.italic) }
         var lines: [GlyphAtlas.Line] = []
         for paragraph in text.split(separator: "\n", omittingEmptySubsequences: false) {
             let words = paragraph.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
             var current = ""
             for word in words {
                 let candidate = current.isEmpty ? word : current + " " + word
-                if !current.isEmpty, item.textAlign != .left, atlas.layout(candidate, bold: item.bold).width * scale > maxWidth {
-                    lines.append(atlas.layout(current, bold: item.bold))
+                if !current.isEmpty, wraps, layout(candidate).width * scale > maxWidth {
+                    lines.append(layout(current))
                     current = word
                 } else {
                     current = candidate
                 }
             }
-            lines.append(atlas.layout(current, bold: item.bold))
+            lines.append(layout(current))
         }
         guard let first = lines.first else { return }
         let lineHeight = (first.ascent + first.descent) * scale * 1.25
@@ -128,12 +144,13 @@ struct PreparedScene {
         var top: Double = switch item.textAlign {
         case _ where item.labelAtTop: f.minY + 12
         case .below: f.maxY + 6
-        case .left: f.minY + 8
-        case .center: f.midY - total / 2
+        case .left, .right: f.minY + 8
+        case .center, .centerLines: f.midY - total / 2
         }
         let color = item.textColor.simd
         for line in lines {
             let left: Double = if item.labelAtTop || item.textAlign == .left { f.minX + (item.labelAtTop ? 16 : inset) }
+                               else if item.textAlign == .right { f.maxX - inset - line.width * scale }
                                else { f.midX - line.width * scale / 2 }
             let baseline = top + (lineHeight - (line.ascent + line.descent) * scale) / 2 + line.ascent * scale
             for g in line.glyphs {
@@ -141,6 +158,11 @@ struct PreparedScene {
                 let gy = baseline - (g.pen.y + CGFloat(g.entry.bearing.y + g.entry.size.y)) * scale
                 glyphs.append(Glyph(origin: Point(x, gy), size: g.entry.size * Float(scale),
                                     uvMin: g.entry.uvMin, uvMax: g.entry.uvMax, color: color))
+            }
+            if item.underline, line.width > 0, let solid = atlas.solid {
+                let thickness = max(item.fontSize / 15, 0.8)
+                glyphs.append(Glyph(origin: Point(left, baseline + thickness * 1.6), size: SIMD2(Float(line.width * scale), Float(thickness)),
+                                    uvMin: solid.uvMin, uvMax: solid.uvMax, color: color))
             }
             top += lineHeight
         }
@@ -178,25 +200,4 @@ struct PreparedScene {
         return out
     }
 
-    private static func reversed(_ item: ConnectorItem) -> ConnectorItem {
-        var r = item
-        r.points.reverse()
-        return r
-    }
-
-    private static func arrowHead(for item: ConnectorItem) -> Shape? {
-        guard item.points.count >= 2 else { return nil }
-        let end = item.points[item.points.count - 1], prev = item.points[item.points.count - 2]
-        let delta = end - prev
-        let length = (delta * delta).sum().squareRoot()
-        guard length > 0 else { return nil }
-        let dir = delta / length
-        let halfLength = 4 + item.width * 2
-        let halfWidth = halfLength * 0.8
-        // Tam giác trong shader có đỉnh ở -y cục bộ; quay để -y trùng hướng connector.
-        return Shape(center: end - dir * halfLength,
-                     halfSize: SIMD2(Float(halfWidth), Float(halfLength)),
-                     fill: item.color.simd, stroke: .zero, cornerRadius: 0, strokeWidth: 0,
-                     kind: ShapeKind.arrow.rawValue, rotation: Float(atan2(dir.x, -dir.y)))
-    }
 }

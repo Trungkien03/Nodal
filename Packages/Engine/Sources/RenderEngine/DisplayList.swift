@@ -50,6 +50,10 @@ public struct ShapeItem: Sendable {
     /// Cách đặt chữ: giữa (tự xuống dòng), trái (từng dòng, bảng ERD/UML), dưới shape (biểu tượng, sự kiện BPMN).
     public var textAlign: TextAlign = .center
     public var bold = false
+    public var italic = false
+    /// Góc quay quanh tâm (radian; chỉ dùng cho tam giác/thoi trang trí).
+    public var rotation: Double = 0
+    public var underline = false
     /// SF Symbol vẽ giữa shape (màu `iconColor`).
     public var icon: String?
     public var iconColor: RGBA = .black
@@ -58,6 +62,10 @@ public struct ShapeItem: Sendable {
         case center
         case left
         case below
+        /// Như `left` nhưng sát lề phải (mỗi dòng giữ nguyên, không tự xuống dòng).
+        case right
+        /// Từng dòng căn giữa, không tự xuống dòng (bảng, nhãn ngắn).
+        case centerLines
     }
 
     public init(frame: Rect, kind: ShapeKind = .roundedRect, cornerRadius: Double = 8,
@@ -79,30 +87,65 @@ public struct ShapeItem: Sendable {
     }
 }
 
+/// Đầu connector: mũi tên lưu đồ và ký hiệu quan hệ UML / ERD.
+public enum ConnectorMarker: String, CaseIterable, Sendable {
+    case none
+    /// Tam giác đặc (lưu đồ, thông điệp đồng bộ).
+    case arrow
+    /// Mũi tên hở hai nét (liên kết có hướng, phụ thuộc, thông điệp bất đồng bộ).
+    case openArrow
+    /// Tam giác rỗng (tổng quát hoá / kế thừa, hiện thực hoá).
+    case triangle
+    /// Kim cương rỗng (tập hợp – aggregation).
+    case diamond
+    /// Kim cương đặc (cấu thành – composition).
+    case filledDiamond
+    /// Vòng tròn rỗng (giao diện cung cấp – ball; ERD "không").
+    case circle
+    case filledCircle
+    /// Nửa vòng tròn (giao diện yêu cầu – socket).
+    case socket
+    /// Chân chim (ERD "nhiều").
+    case crowsFoot
+    /// Vạch ngang (ERD "một").
+    case one
+}
+
 public struct ConnectorItem: Sendable {
     public var points: [Point]
     public var color: RGBA
     public var width: Double
-    public var endArrow: Bool
+    public var startMarker: ConnectorMarker
+    public var endMarker: ConnectorMarker
     /// Bo góc tại các điểm gấp (đơn vị thế giới); 0 = góc vuông.
     public var cornerRadius: Double
     /// Vẽ trên shape và chữ (nét vẽ tay), thay vì dưới shape như connector.
     public var onTop: Bool
-    public var startArrow: Bool
     /// Nét đứt: độ dài vạch và khoảng hở (đơn vị thế giới); 0 = nét liền.
     public var dash: Double
     public var gap: Double
 
+    public var endArrow: Bool {
+        get { endMarker != .none }
+        set { endMarker = newValue ? .arrow : .none }
+    }
+
+    public var startArrow: Bool {
+        get { startMarker != .none }
+        set { startMarker = newValue ? .arrow : .none }
+    }
+
     public init(points: [Point], color: RGBA = .black, width: Double = 1.5, endArrow: Bool = true,
                 cornerRadius: Double = 0, onTop: Bool = false, startArrow: Bool = false,
-                dash: Double = 0, gap: Double = 0) {
-        self.startArrow = startArrow
+                dash: Double = 0, gap: Double = 0,
+                startMarker: ConnectorMarker? = nil, endMarker: ConnectorMarker? = nil) {
+        self.startMarker = startMarker ?? (startArrow ? .arrow : .none)
+        self.endMarker = endMarker ?? (endArrow ? .arrow : .none)
         self.dash = dash
         self.gap = gap
         self.points = points
         self.color = color
         self.width = width
-        self.endArrow = endArrow
         self.cornerRadius = cornerRadius
         self.onTop = onTop
     }
