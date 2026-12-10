@@ -138,7 +138,7 @@ struct CanvasOptionsMenu: View {
         }
         Divider().padding(.vertical, 3)
         item("Thêm hình nối tiếp", "arrow.right.square", shortcut: "⇥") { editor.addChildToSelection() }
-        item("Ghi chú chi tiết…", "note.text") { editor.notePanel = id }
+        item("Mô tả (Markdown)…", "text.alignleft") { editor.openDescription(id) }
         item("Bình luận", "text.bubble") { editor.beginComment(on: id) }
         Divider().padding(.vertical, 3)
         commonItems(id)
@@ -174,6 +174,7 @@ struct CanvasOptionsMenu: View {
         .menuStyle(.borderlessButton)
         .padding(.horizontal, 8).padding(.vertical, 4)
         item("Đảo chiều", "arrow.left.arrow.right") { editor.reverseSelectedEdges() }
+        item("Mô tả (Markdown)…", "text.alignleft") { editor.openDescription(id) }
         item("Bình luận", "text.bubble") { editor.beginComment(on: id) }
         Divider().padding(.vertical, 3)
         commonItems(id)

@@ -152,7 +152,8 @@ extension CanvasEditor {
         commitEditing()
         var target: ObjectID?
         switch hit(p) {
-        case let .node(id)?, let .edge(id)?, let .corner(id, _)?, let .port(id, _)?, let .edgeEnd(id, _)?, let .badge(id)?:
+        case let .node(id)?, let .edge(id)?, let .corner(id, _)?, let .port(id, _)?, let .edgeEnd(id, _)?, let .badge(id)?,
+             let .description(id)?:
             target = id
         case let .treeLink(parent, child)?:
             let link = LinkTree(parent: parent, child: child)

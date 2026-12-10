@@ -81,13 +81,16 @@ public struct CanvasEditorView: View {
                                 .padding(.vertical, 64)
                                 .padding(.trailing, Spacing.m)
                                 .transition(.move(edge: .trailing).combined(with: .opacity))
+                        } else if let id = editor.descriptionPanel, editor.state.isLive(id) {
+                            DescriptionDrawer(editor: editor, id: id)
+                                .padding(.top, 64)
+                                .padding(.bottom, Spacing.m)
+                                .padding(.trailing, Spacing.m)
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
                         }
                     }
                     .animation(.spring(response: 0.35, dampingFraction: 0.85), value: editor.showsComments)
-                    .overlay(alignment: .bottom) {
-                        inspector(editor)
-                            .animation(.spring(response: 0.35, dampingFraction: 0.82), value: editor.notePanel)
-                    }
+                    .animation(.spring(response: 0.35, dampingFraction: 0.85), value: editor.descriptionPanel)
                     .toolbar { toolbar(editor) }
                     .fileExporter(isPresented: Binding(get: { exporting != nil }, set: { if !$0 { exporting = nil } }),
                                   document: exporting?.file, contentType: exporting?.format.contentType ?? .data,
@@ -118,32 +121,6 @@ public struct CanvasEditorView: View {
         guard let id = reveal, let editor else { return }
         editor.reveal(id)
         reveal = nil
-    }
-
-    /// Ghi chú chi tiết của một khối (mở từ menu tuỳ chọn). Chữ trên hình sửa ngay trên hình.
-    @ViewBuilder
-    private func inspector(_ editor: CanvasEditor) -> some View {
-        if let id = editor.notePanel, editor.state.isLive(id) {
-            VStack(alignment: .leading, spacing: Spacing.s) {
-                HStack {
-                    Label(editor.state.title(of: id).flatMap { $0.isEmpty ? nil : $0 } ?? "Ghi chú", systemImage: "note.text")
-                        .font(.headline)
-                        .lineLimit(1)
-                    Spacer()
-                    Button("Đóng", systemImage: "xmark") { editor.notePanel = nil }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .keyboardShortcut(.cancelAction)
-                }
-                NoteEditor(editor: editor, object: id)
-            }
-            .padding(Spacing.s + 2)
-            .frame(maxWidth: 440)
-            .glassEffect(.regular, in: .rect(cornerRadius: 18))
-            .padding(Spacing.m)
-            .padding(.trailing, 150)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-        }
     }
 
     @ToolbarContentBuilder

@@ -12,10 +12,12 @@ import SwiftUI
 struct NoteEditor: View {
     let editor: CanvasEditor
     let object: ObjectID
+    var field: Field = .body
+    var controller: MarkdownEditController?
 
     var body: some View {
-        NoteTextView(editor: editor, object: object, stored: editor.state.text(.body, of: object),
-                     pendingEdits: editor.pendingTextEdits)
+        NoteTextView(editor: editor, object: object, field: field, stored: editor.state.text(field, of: object),
+                     pendingEdits: editor.pendingTextEdits, controller: controller)
             .padding(Spacing.xs)
             .background(.background.opacity(0.6), in: .rect(cornerRadius: 8))
             .frame(minHeight: 90, maxHeight: 220)
@@ -30,18 +32,20 @@ class NoteTextCoordinator: NSObject {
     /// làm lệch vị trí các bước undo cũ.
     let undo = UndoManager()
     var object: ObjectID
+    var field: Field
     var sync = NoteTextSync()
     /// Đang vá văn bản từ document: không coi là người dùng sửa.
     var applyingRemote = false
 
-    init(editor: CanvasEditor, object: ObjectID) {
+    init(editor: CanvasEditor, object: ObjectID, field: Field = .body) {
         self.editor = editor
         self.object = object
+        self.field = field
     }
 
     func userEdited(_ text: String, composing: Bool) {
         guard !applyingRemote, let edit = sync.userEdited(text, composing: composing) else { return }
-        editor.editText(object, from: edit.from, to: edit.to)
+        editor.editText(object, field: field, from: edit.from, to: edit.to)
     }
 }
 
@@ -51,10 +55,12 @@ import AppKit
 struct NoteTextView: NSViewRepresentable {
     let editor: CanvasEditor
     let object: ObjectID
+    var field: Field = .body
     let stored: String
     let pendingEdits: Int
+    var controller: MarkdownEditController?
 
-    func makeCoordinator() -> Coordinator { Coordinator(editor: editor, object: object) }
+    func makeCoordinator() -> Coordinator { Coordinator(editor: editor, object: object, field: field) }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSTextView.scrollableTextView()
@@ -68,14 +74,17 @@ struct NoteTextView: NSViewRepresentable {
         text.textContainerInset = NSSize(width: 2, height: 4)
         text.setAccessibilityLabel("Ghi chú")
         context.coordinator.load(stored, into: text)
+        controller?.textView = text
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let text = scroll.documentView as? NSTextView else { return }
         let c = context.coordinator
-        if c.object != object {
+        controller?.textView = text
+        if c.object != object || c.field != field {
             c.object = object
+            c.field = field
             c.load(stored, into: text)
             return
         }
@@ -118,10 +127,12 @@ import UIKit
 struct NoteTextView: UIViewRepresentable {
     let editor: CanvasEditor
     let object: ObjectID
+    var field: Field = .body
     let stored: String
     let pendingEdits: Int
+    var controller: MarkdownEditController?
 
-    func makeCoordinator() -> Coordinator { Coordinator(editor: editor, object: object) }
+    func makeCoordinator() -> Coordinator { Coordinator(editor: editor, object: object, field: field) }
 
     func makeUIView(context: Context) -> UITextView {
         let text = NoteUITextView(usingTextLayoutManager: true)
@@ -132,13 +143,16 @@ struct NoteTextView: UIViewRepresentable {
         text.adjustsFontForContentSizeCategory = true
         text.accessibilityLabel = "Ghi chú"
         context.coordinator.load(stored, into: text)
+        controller?.textView = text
         return text
     }
 
     func updateUIView(_ text: UITextView, context: Context) {
         let c = context.coordinator
-        if c.object != object {
+        controller?.textView = text
+        if c.object != object || c.field != field {
             c.object = object
+            c.field = field
             c.load(stored, into: text)
             return
         }

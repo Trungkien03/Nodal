@@ -37,8 +37,12 @@ public final class CanvasEditor: CanvasInputHandler {
     public var optionsMenu: OptionsMenuRequest?
     /// Vị trí nút "…" (toạ độ view) cạnh vùng chọn; nil khi không có gì để hiện.
     public internal(set) var optionsAnchor: CGPoint?
-    /// Khối đang mở bảng ghi chú chi tiết.
-    public var notePanel: ObjectID?
+    /// Khối (hoặc connector) đang mở mô tả Markdown trong ngăn kéo bên phải.
+    public var descriptionPanel: ObjectID? {
+        didSet { if descriptionPanel != nil { showsComments = false } }
+    }
+    /// Khối có mô tả trên trang đang xem (hiện huy hiệu để bấm mở).
+    @ObservationIgnored var describedNodes: Set<ObjectID> = []
     @ObservationIgnored var clickToEdit: ObjectID?
 
     /// Trang đang xem (nil = trang đầu / trang ngầm định).
@@ -47,7 +51,9 @@ public final class CanvasEditor: CanvasInputHandler {
     public var activeLayer: ObjectID?
     /// Bình luận đang mở trong bảng bình luận.
     public var focusedComment: ObjectID?
-    public var showsComments = false
+    public var showsComments = false {
+        didSet { if showsComments { descriptionPanel = nil } }
+    }
     /// Cọ định dạng: nhấp đối tượng kế tiếp để áp định dạng này.
     public var formatBrush: FormatBrush?
     /// Khối đang chờ bình luận mới (nil = cả trang).
@@ -204,6 +210,7 @@ public final class CanvasEditor: CanvasInputHandler {
     func rebuild() {
         scene.rebuild(state, objects: structure.drawable(on: currentPage), selection: selection, editing: editing,
                       editingBody: editingBody)
+        describedNodes = Set(scene.ids.filter { !descriptionText(of: $0).isEmpty })
         redraw()
     }
 

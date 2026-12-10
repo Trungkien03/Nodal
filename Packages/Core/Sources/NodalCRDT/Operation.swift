@@ -19,6 +19,8 @@ public struct Field: RawRepresentable, Hashable, Sendable, Codable {
     public static let fill = Field(rawValue: "style.fill")
     /// Nội dung ghi chú (văn bản dài, CRDT Fugue).
     public static let body = Field(rawValue: "body")
+    /// Mô tả Markdown của khối có phần thân riêng (lớp UML, bảng…); khối thường dùng `body` làm mô tả.
+    public static let description = Field(rawValue: "description")
     /// Hai đầu của connector (`ObjectKind.edge`).
     public static let source = Field(rawValue: "source")
     public static let target = Field(rawValue: "target")

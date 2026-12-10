@@ -13,6 +13,7 @@ public struct CanvasTemplate: Identifiable, Hashable, Sendable {
         case crc, useCase, sequence, stateMachine, mvc
         case observer, mediator, composite, factoryMethod, adapter, decorator
         case componentDeployment, packages, fourPlusOne
+        case iosStaffRoadmap
     }
 
     public let kind: Kind
@@ -50,6 +51,7 @@ public struct CanvasTemplate: Identifiable, Hashable, Sendable {
         case .componentDeployment: "Thành phần & triển khai"
         case .packages: "Biểu đồ gói"
         case .fourPlusOne: "Mô hình 4+1 View (Kruchten)"
+        case .iosStaffRoadmap: "Lộ trình iOS → Staff Engineer"
         }
     }
 
@@ -72,6 +74,7 @@ public struct CanvasTemplate: Identifiable, Hashable, Sendable {
         case .sequence: "Đường đời, kích hoạt, thông điệp, alt"
         case .stateMachine: "Trạng thái, entry/exit, chuyển trạng thái"
         case .mvc: "Model · View · Controller và Observer"
+        case .iosStaffRoadmap: "12 tháng · kiến trúc & system design · mô tả Markdown"
         case .observer: "Subject thông báo cho các Observer"
         case .mediator: "Trung gian điều phối các Colleague"
         case .composite: "Cây Leaf / Composite dùng chung giao diện"
@@ -112,6 +115,7 @@ public struct CanvasTemplate: Identifiable, Hashable, Sendable {
         case .componentDeployment: "server.rack"
         case .packages: "folder"
         case .fourPlusOne: "square.grid.2x2"
+        case .iosStaffRoadmap: "map"
         }
     }
 
@@ -123,10 +127,11 @@ public struct CanvasTemplate: Identifiable, Hashable, Sendable {
         case .observer, .mediator, .composite, .factoryMethod, .adapter, .decorator: "Mẫu thiết kế (GoF)"
         case .componentDeployment, .packages, .fourPlusOne, .cloudArchitecture, .network: "Kiến trúc phần mềm"
         case .erd, .bpmn: "Dữ liệu & quy trình"
+        case .iosStaffRoadmap: "Lộ trình & kế hoạch"
         }
     }
 
-    public static let categories = ["Thiết kế hướng đối tượng (UML)", "Mẫu thiết kế (GoF)", "Kiến trúc phần mềm",
+    public static let categories = ["Lộ trình & kế hoạch", "Thiết kế hướng đối tượng (UML)", "Mẫu thiết kế (GoF)", "Kiến trúc phần mềm",
                                     "Cơ bản", "Dữ liệu & quy trình"]
 
     /// Từ khoá tìm kiếm (tên, mô tả, nhóm).
@@ -156,6 +161,9 @@ public struct CanvasTemplate: Identifiable, Hashable, Sendable {
         switch kind {
         case .blank:
             break
+
+        case .iosStaffRoadmap:
+            t.iosStaffRoadmap()
 
         case .flowchart:
             let start = t.node(.terminator, "Bắt đầu", at: Point(0, -300))

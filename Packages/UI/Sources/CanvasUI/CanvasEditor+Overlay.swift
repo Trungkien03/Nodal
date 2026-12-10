@@ -142,6 +142,20 @@ extension CanvasEditor {
             shapes.append(badge)
         }
 
+        // Huy hiệu mô tả: ô trắng có biểu tượng tài liệu ở góc dưới phải, bấm để mở ngăn kéo mô tả.
+        for id in describedNodes {
+            guard let f = liveFrame(of: id), f.size.width * session.camera.zoom > 40 else { continue }
+            let c = descriptionBadgeCenter(f)
+            let r = 9 * px
+            let open = descriptionPanel == id
+            var badge = ShapeItem(frame: Rect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r), cornerRadius: 5 * px,
+                                  fill: open ? accent : white, stroke: accent.opacity(open ? 1 : 0.55), strokeWidth: 1 * px)
+            badge.icon = "text.alignleft"
+            badge.iconColor = open ? white : accent
+            badge.shadow = true
+            shapes.append(badge)
+        }
+
         // Con trỏ người khác: mũi tên màu riêng + tên.
         let page = currentPage ?? structure.firstPage
         for cursor in remoteCursors where cursor.page == page {

@@ -13,6 +13,8 @@ extension CanvasEditor {
         case port(ObjectID, Side)
         case edgeEnd(ObjectID, source: Bool)
         case badge(ObjectID)
+        /// Huy hiệu mô tả ở góc dưới phải của khối.
+        case description(ObjectID)
         case node(ObjectID)
         case edge(ObjectID)
         /// Cạnh cây cha → con (chưa là connector thật).
@@ -24,6 +26,9 @@ extension CanvasEditor {
         func near(_ a: Point, _ r: Double) -> Bool { (a - p).squaredLength <= r * r * px * px }
         for (target, _) in commentBadges {
             if let f = scene.frame(of: target), near(Point(f.maxX, f.minY - 2 * px), 11) { return .badge(target) }
+        }
+        for id in describedNodes {
+            if let f = liveFrame(of: id), near(descriptionBadgeCenter(f), 11) { return .description(id) }
         }
         if selection.count == 1, let id = selection.first, !structure.isLocked(id) {
             if let f = scene.frame(of: id) {
@@ -135,6 +140,9 @@ extension CanvasEditor {
         case let .badge(target)?:
             openComments(for: target)
             return true
+        case let .description(id)?:
+            openDescription(id)
+            return false
         case let .corner(id, corner)?:
             guard let f = scene.frame(of: id) else { return false }
             gesture = .resize(id: id, corner: corner, original: f, current: f)
@@ -388,7 +396,7 @@ extension CanvasEditor {
         case let .corner(_, c)?: cursor = .resize(c); node = hovered
         case let .port(id, s)?: cursor = .crosshair; node = id; port = s
         case .edgeEnd?: cursor = .crosshair
-        case .badge?: cursor = .pointingHand
+        case .badge?, .description?: cursor = .pointingHand
         case let .node(id)?: cursor = structure.isLocked(id) ? .arrow : .move; node = structure.isLocked(id) ? nil : id
         case .edge?, .treeLink?: cursor = .pointingHand
         case nil:
